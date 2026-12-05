@@ -3,6 +3,7 @@
   "name": "dito-solver",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "triggers": {
     "crons": ["* * * * *"]
   },
