@@ -153,7 +153,6 @@ export function BountyForm() {
     setState((current) => ({
       ...current,
       verifier: kind,
-
       targetBytes: kind === "hook" && !current.targetBytes ? "1" : current.targetBytes,
     }));
   }
@@ -260,6 +259,8 @@ export function BountyForm() {
   const target = Number(state.targetBytes);
   const targetBytes = Number.isInteger(target) && target > 0 ? target : null;
   const hasFile = state.byteLength > 0;
+  const requiredNetwork = state.verifier === "swap" ? "hedera-testnet" : state.verifier === "hook" ? "sepolia" : null;
+  const needsNetworkChange = requiredNetwork != null && requiredNetwork !== state.rewardNetwork;
   const unit = rewardNetworkInfo[state.rewardNetwork].unit;
   const presets = hasFile ? targetPresets(state.byteLength, gzipSize) : [];
   const difficulty = targetBytes != null && gzipSize != null ? (gzipSize <= targetBytes ? "easy" : "hard") : null;
@@ -319,7 +320,6 @@ export function BountyForm() {
                   type="radio"
                   name="verifier"
                   value={kind}
-                  disabled={(kind === "swap" && state.rewardNetwork !== "hedera-testnet") || (kind === "hook" && state.rewardNetwork !== "sepolia")}
                   checked={state.verifier === kind}
                   onChange={() => chooseVerifier(kind)}
                 />
@@ -335,6 +335,14 @@ export function BountyForm() {
               </label>
             ))}
           </div>
+          {needsNetworkChange && requiredNetwork ? (
+            <div className="stack tight" role="status">
+              <p>{bountyVerifierInfo[state.verifier].label} requires {rewardNetworkInfo[requiredNetwork].name}. Your payment network is still {rewardNetworkInfo[state.rewardNetwork].name}.</p>
+              <button className="button secondary" type="button" onClick={() => update("rewardNetwork", requiredNetwork)}>
+                Use {rewardNetworkInfo[requiredNetwork].name}
+              </button>
+            </div>
+          ) : null}
         </fieldset>
 
         <fieldset className="step" disabled={saving}>
@@ -554,7 +562,7 @@ export function BountyForm() {
             <span className="unit">{unit}</span>
           </span>
         </div>
-        <button className="button is-block" type="submit" disabled={saving || (state.verifier === "swap" && state.rewardNetwork !== "hedera-testnet") || (state.verifier === "hook" && state.rewardNetwork !== "sepolia")}>
+        <button className="button is-block" type="submit" disabled={saving || needsNetworkChange}>
           {saving ? progress : `Pay & publish on ${rewardNetworkInfo[state.rewardNetwork].name}`}
         </button>
         <p className="side-note">
