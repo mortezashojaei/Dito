@@ -6,21 +6,20 @@ import {
   maxFileBytes,
   rewardNetworkInfo,
   rewardNetworks,
-  updateBountySchema,
-  type Bounty,
-  type BountyDraftInput,
-  type BountyUpdateInput,
+  type BountyInput,
   type BountyVerifier,
   type RewardNetwork,
 } from "@dito/model";
 import { compressGzip, decodeBase64, encodeBase64 } from "@dito/verifier";
 import { type DragEvent, type FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { ApiError, createBounty, fetchBounty, fetchBountyFile, updateBounty } from "../api";
+import { Link, useNavigate } from "react-router";
+import { ApiError, preparePayment, fetchPaymentSession, payAndPublish } from "../api";
 import { Icon } from "../components/Icons";
-import { Figures, StatusMark } from "../components/Marks";
-import { readEditToken, saveEditToken } from "../edit-token";
+import { Figures } from "../components/Marks";
+import { saveOwnerToken } from "../owner-token";
 import { deadlineToIso, formatBytes, toDateTimeLocalValue } from "../format";
+import { fundWithWallet, walletError } from "../wallet";
+import { readPayment, savePayment, clearPayment, type PendingPayment } from "../payment-session";
 import { usePageTitle } from "../use-page-title";
 
 type FormState = {
@@ -48,50 +47,73 @@ const deadlineChoices = [
   { label: "2 weeks", days: 14 },
 ];
 
-export function BountyForm(props: { mode: "create" | "edit" }) {
+export function BountyForm() {
   const navigate = useNavigate();
-  const { id = "" } = useParams();
   const [state, setState] = useState<FormState>(emptyForm);
   const [gzipSize, setGzipSize] = useState<number | null>(null);
   const [fieldError, setFieldError] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(props.mode === "edit");
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [canEdit, setCanEdit] = useState(props.mode === "create");
   const [saving, setSaving] = useState(false);
-  const [locked, setLocked] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  usePageTitle(props.mode === "create" ? "New bounty · Dito" : "Edit bounty · Dito");
+  const [payment, setPayment] = useState<PendingPayment | null>(readPayment);
+  const [progress, setProgress] = useState("");
+  const [paymentFailed, setPaymentFailed] = useState(false);
+  const [recoveryHash, setRecoveryHash] = useState("");
+  const submitting = useRef(false);
+  usePageTitle("New bounty · Dito");
 
-  useEffect(() => {
-    if (props.mode !== "edit") return;
-    let cancelled = false;
-    setLoading(true);
-    fetchBounty(id)
-      .then(async (bounty) => {
-        if (cancelled) return;
-        if (bounty.status !== "draft") {
-          setLocked(true);
-          return;
+  async function finishPayment(pending: PendingPayment) {
+    // Always use the server's immutable terms, including after a reload.
+    const session = await fetchPaymentSession(pending.session.id, pending.token);
+    let next = { ...pending, session };
+    if (!session.completed && session.mode !== "memory" && !next.txHash) {
+      if (Date.parse(session.deadline) <= Date.now()) {
+        throw new Error("This checkout has expired. Cancel it and choose a new deadline, or confirm an existing payment below.");
+      }
+      setProgress("Confirm payment in your wallet…");
+      const txHash = await fundWithWallet({ escrow: session.escrowAddress, bountyId: session.id,
+        verifier: session.verifierAddress, rewardAmount: session.rewardAmount,
+        deadline: session.deadline, network: session.rewardNetwork });
+      next = { ...next, txHash };
+      setPayment(next);
+      if (!savePayment(next)) throw new Error(`Payment sent. Keep this transaction hash to recover it: ${txHash}`);
+    }
+    setProgress("Confirming payment and publishing…");
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        const bounty = await payAndPublish(session.id, next.token, next.txHash);
+        if (!saveOwnerToken(bounty.id, next.token)) {
+          throw new Error("Your bounty is published, but this browser could not save its owner access. Enable browser storage and retry confirmation.");
         }
-        setState(bountyToForm(bounty));
-        setCanEdit(Boolean(readEditToken(id)));
-        // Pull the stored file so the gzip readout works while editing.
-        const bytes = bounty.task ? await fetchBountyFile(id).catch(() => null) : null;
-        if (!cancelled && bytes) setState((current) => (current.fileBase64 ? current : { ...current, fileBase64: encodeBase64(bytes) }));
-      })
-      .catch((caught: unknown) => {
-        if (cancelled) return;
-        setLoadError(caught instanceof ApiError && caught.status === 404 ? "This bounty doesn't exist." : "Couldn't load this draft.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [id, props.mode]);
+        clearPayment();
+        setPayment(null);
+        navigate(`/bounties/${bounty.id}`);
+        return;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 425 || attempt === 19) throw error;
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+      }
+    }
+  }
+
+  async function runPayment(pending: PendingPayment) {
+    if (submitting.current) return;
+    submitting.current = true;
+    setSaving(true);
+    setFormError(null);
+    setPaymentFailed(false);
+    try {
+      await finishPayment(pending);
+    } catch (error) {
+      setFormError(walletError(error));
+      setPaymentFailed(error instanceof ApiError && error.status === 422);
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+      setProgress("");
+    }
+  }
 
   useEffect(() => {
     const bytes = state.fileBase64 ? decodeBase64(state.fileBase64) : null;
@@ -164,87 +186,66 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
     update("deadline", toDateTimeLocalValue(date.toISOString()));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const input = toInput(state);
-    const parsed = (props.mode === "create" ? createBountySchema : updateBountySchema).safeParse(input);
+    if (submitting.current) return;
+    const parsed = createBountySchema.safeParse(toInput(state));
     if (!parsed.success) {
       setFieldError(fieldErrors(parsed.error));
-      setFormError(null);
       focusFirstInvalid();
       return;
     }
-
+    submitting.current = true;
     setFieldError({});
     setFormError(null);
     setSaving(true);
-    const save =
-      props.mode === "create"
-        ? createBounty(parsed.data as BountyDraftInput).then((result) => {
-            saveEditToken(result.bounty.id, result.editToken);
-            navigate(`/bounties/${result.bounty.id}`);
-          })
-        : updateBounty(id, parsed.data as BountyUpdateInput, readEditToken(id) ?? "").then(() => {
-            navigate(`/bounties/${id}`);
-          });
-
-    save
-      .catch((caught: unknown) => {
-        if (caught instanceof ApiError) {
-          setFormError(Object.keys(caught.fields).length > 0 ? null : caught.message);
-          setFieldError(caught.fields);
-          focusFirstInvalid();
-          return;
-        }
-        setFormError("Couldn't save. Try again.");
-      })
-      .finally(() => {
-        setSaving(false);
-      });
+    try {
+      setProgress("Preparing payment…");
+      const pending = await preparePayment(parsed.data);
+      // Store recovery information before opening the wallet.
+      if (!savePayment(pending)) throw new Error("Enable browser storage before paying so your payment can be recovered.");
+      setPayment(pending);
+      await finishPayment(pending);
+    } catch (error) {
+      if (error instanceof ApiError) setFieldError(error.fields);
+      setFormError(walletError(error));
+      setPaymentFailed(error instanceof ApiError && error.status === 422);
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+      setProgress("");
+    }
   }
 
-  if (loading) {
-    return (
-      <p className="loading" role="status">
-        Loading
-      </p>
-    );
-  }
-
-  if (locked) {
-    return (
-      <section className="empty-panel">
-        <Icon name="lock" className="icon-lg" />
-        <h1>Already published</h1>
-        <Link className="button" to={`/bounties/${id}`}>
-          View bounty
-        </Link>
-      </section>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <section className="error-state" role="alert">
-        <h1>Couldn't open this draft</h1>
-        <p>{loadError}</p>
-        <Link className="button secondary" to="/">
-          Back to bounties
-        </Link>
-      </section>
-    );
-  }
-
-  if (!canEdit) {
-    return (
-      <section className="empty-panel">
-        <Icon name="lock" className="icon-lg" />
-        <h1>Only the browser that made this draft can edit it</h1>
-        <Link className="button secondary" to={`/bounties/${id}`}>
-          View draft
-        </Link>
-      </section>
-    );
+  if (payment) {
+    const session = payment.session;
+    return <section className="stack">
+      <h1>{payment.txHash ? "Confirming your bounty" : "Pay & publish"}</h1>
+      <h2>{session.title}</h2>
+      <p>{session.rewardAmount} {rewardNetworkInfo[session.rewardNetwork].unit} goes into escrow. Your bounty appears as soon as payment is confirmed.</p>
+      {session.mode === "memory" ? <p>Local simulation: no real payment is sent.</p> : null}
+      {payment.txHash ? <p>Payment sent. Retrying confirmation will not charge you again.</p> : null}
+      {payment.txHash ? <p className="muted" style={{ overflowWrap: "anywhere" }}>Transaction: {payment.txHash}</p> : null}
+      {formError ? <p className="form-error" role="alert">{formError}</p> : null}
+      <button className="button" disabled={saving} onClick={() => void runPayment(payment)}>
+        {saving ? progress : payment.txHash ? "Check payment & publish" : session.mode === "memory" ? "Simulate payment & publish" : "Pay & publish"}
+      </button>
+      {paymentFailed && !saving ? <button className="button secondary" onClick={() => {
+        const retry = { session: payment.session, token: payment.token };
+        savePayment(retry); setPayment(retry); setPaymentFailed(false); setFormError(null);
+      }}>Try payment again</button> : null}
+      {!payment.txHash && !saving ? <>
+        <details><summary>Already sent payment?</summary>
+          <label htmlFor="payment-hash">Transaction hash</label>
+          <input id="payment-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)} />
+          <button className="button secondary" disabled={!/^0x[0-9a-fA-F]{64}$/.test(recoveryHash)} onClick={() => {
+            const recovered = { ...payment, txHash: recoveryHash };
+            savePayment(recovered); setPayment(recovered); void runPayment(recovered);
+          }}>Confirm existing payment</button>
+        </details>
+        <button className="button secondary" onClick={() => { clearPayment(); setPayment(null); setFormError(null); }}>Cancel unpaid checkout</button>
+      </> : null}
+    </section>;
   }
 
   const target = Number(state.targetBytes);
@@ -259,9 +260,9 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
       <div className="composer-main">
         <div className="composer-head">
           <p className="crumb">
-            <Link to={props.mode === "create" ? "/" : `/bounties/${id}`}>{props.mode === "create" ? "Bounties" : "Back"}</Link>
+            <Link to="/">Bounties</Link>
           </p>
-          <h1>{props.mode === "create" ? "New bounty" : "Edit draft"}</h1>
+          <h1>New bounty</h1>
         </div>
 
         {formError ? (
@@ -270,7 +271,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
           </p>
         ) : null}
 
-        <fieldset className="step">
+        <fieldset className="step" disabled={saving}>
           <legend>
             <span className="step-num">1</span>Verifier
           </legend>
@@ -297,7 +298,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
           </div>
         </fieldset>
 
-        <fieldset className="step">
+        <fieldset className="step" disabled={saving}>
           <legend>
             <span className="step-num">2</span>
             {state.verifier === "swap" ? "The swap" : state.verifier === "hook" ? "Storage reads" : "File and target"}
@@ -428,7 +429,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
           ) : null}
         </fieldset>
 
-        <fieldset className="step">
+        <fieldset className="step" disabled={saving}>
           <legend>
             <span className="step-num">3</span>Reward
           </legend>
@@ -512,7 +513,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
 
       <aside className="composer-side" aria-label="Preview">
         <div className="preview-card">
-          <StatusMark status="draft" />
+          <span className="muted">Preview</span>
           <strong className={state.title.trim() ? undefined : "is-empty"}>{state.title.trim() || "Untitled"}</strong>
           {state.verifier === "compression" && hasFile && targetBytes ? (
             <>
@@ -537,11 +538,11 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
           </span>
         </div>
         <button className="button is-block" type="submit" disabled={saving}>
-          {saving ? "Saving…" : props.mode === "create" ? "Save draft" : "Save changes"}
+          {saving ? progress : "Pay & publish"}
         </button>
         <p className="side-note">
           <Icon name="lock" />
-          Nothing is public or paid until you publish.
+          Pay the reward into escrow to publish immediately. Published terms cannot be changed.
         </p>
       </aside>
     </form>
@@ -594,24 +595,10 @@ function emptyForm(): FormState {
   };
 }
 
-function bountyToForm(bounty: Bounty): FormState {
-  return {
-    title: bounty.title,
-    titleTouched: true,
-    rewardAmount: bounty.rewardAmount,
-    rewardNetwork: bounty.rewardNetwork,
-    verifier: bounty.verifier,
-    fileName: bounty.task?.fileName ?? "",
-    fileBase64: "",
-    byteLength: bounty.task?.byteLength ?? 0,
-    targetBytes: bounty.task ? String(bounty.task.targetBytes) : "",
-    deadline: toDateTimeLocalValue(bounty.deadline),
-  };
-}
-
-function toInput(state: FormState): BountyUpdateInput {
+function toInput(state: FormState): BountyInput {
   const target = state.targetBytes.trim();
-  const input: BountyUpdateInput = {
+  const input: BountyInput = {
+    fileBase64: state.fileBase64,
     title: state.title,
     rewardAmount: state.rewardAmount,
     rewardNetwork: state.rewardNetwork,

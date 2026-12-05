@@ -5,7 +5,7 @@ export const bountyVerifiers = ["compression", "swap", "hook"] as const;
 
 export type RewardNetwork = (typeof rewardNetworks)[number];
 export type BountyVerifier = (typeof bountyVerifiers)[number];
-export const bountyStatuses = ["draft", "published", "funded", "paid", "refunded"] as const;
+export const bountyStatuses = ["funded", "paid", "refunded"] as const;
 export type BountyStatus = (typeof bountyStatuses)[number];
 export const maxFileBytes = 65_536;
 export const maxBountyJsonChars = 120_000;
@@ -37,8 +37,7 @@ export const bountyVerifierInfo: Record<BountyVerifier, { label: string; line: s
 };
 
 export const bountyJourney = [
-  { id: "published", label: "Published" },
-  { id: "funded", label: "Funded" },
+  { id: "funded", label: "Paid & published" },
   { id: "started", label: "Agent starts" },
   { id: "submitted", label: "Submitted" },
   { id: "verified", label: "Verified" },
@@ -67,17 +66,8 @@ const fileBase64 = z.string().trim().optional().default("");
 
 export const createBountySchema = z.object({ ...offerShape, fileBase64 }).superRefine((value, ctx) => {
   refineOffer(value, ctx);
-  refineTask(value, ctx, true);
+  refineTask(value, ctx);
 });
-
-export const updateBountySchema = z
-  .object({ ...offerShape, fileBase64: z.string().trim().optional() })
-  .superRefine((value, ctx) => {
-    refineOffer(value, ctx);
-    refineTask(value, ctx, false);
-  });
-
-export const bountyDraftInputSchema = createBountySchema;
 
 function refineOffer(value: { rewardAmount: string; deadline: string }, ctx: z.RefinementCtx) {
   if (rewardAmountPattern.test(value.rewardAmount) && Number(value.rewardAmount) <= 0) {
@@ -111,7 +101,6 @@ function refineOffer(value: { rewardAmount: string; deadline: string }, ctx: z.R
 function refineTask(
   value: { verifier: BountyVerifier; rewardNetwork: RewardNetwork; fileName: string; fileBase64?: string; targetBytes?: number },
   ctx: z.RefinementCtx,
-  creating: boolean,
 ) {
   if (value.verifier === "swap" && value.rewardNetwork !== "hedera-testnet") {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rewardNetwork"], message: "A swap bounty pays on Hedera." });
@@ -134,7 +123,7 @@ function refineTask(
   if (!validTarget(value.targetBytes, 1_000_000)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["targetBytes"], message: "Enter a target size above zero" });
   }
-  if (creating || value.fileBase64) refineFile(value.fileBase64 ?? "", ctx);
+  refineFile(value.fileBase64 ?? "", ctx);
 }
 
 function validTarget(value: number | undefined, max: number): boolean {
@@ -169,8 +158,7 @@ function fileByteLength(value: string): number | null {
   }
 }
 
-export type BountyDraftInput = z.infer<typeof createBountySchema>;
-export type BountyUpdateInput = z.infer<typeof updateBountySchema>;
+export type BountyInput = z.infer<typeof createBountySchema>;
 
 export type CompressionTask = {
   fileName: string;
@@ -197,8 +185,6 @@ export type Bounty = {
 };
 
 export const bountyStatusInfo: Record<BountyStatus, { label: string; note: string }> = {
-  draft: { label: "Unfunded draft", note: "Nothing has been published or paid." },
-  published: { label: "Published", note: "The file and target size are fixed. The reward is not in escrow yet." },
   funded: { label: "Funded", note: "The reward is in escrow. The first valid solution is paid." },
   paid: { label: "Reward paid", note: "One solver was paid. The escrow will not pay again." },
   refunded: {
@@ -237,3 +223,15 @@ export function fieldErrors(error: z.ZodError): Record<string, string> {
 export function formatReward(amount: string, network: RewardNetwork): string {
   return `${amount} ${rewardNetworkInfo[network].unit}`;
 }
+
+export type PaymentSession = {
+  completed?: boolean;
+  id: string;
+  title: string;
+  rewardAmount: string;
+  rewardNetwork: RewardNetwork;
+  deadline: string;
+  escrowAddress: `0x${string}`;
+  verifierAddress: `0x${string}`;
+  mode: "memory" | "sepolia" | "hedera";
+};

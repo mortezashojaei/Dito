@@ -10,9 +10,8 @@ export function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<BountyList />} />
-        <Route path="bounties/new" element={<BountyForm mode="create" />} />
+        <Route path="bounties/new" element={<BountyForm />} />
         <Route path="bounties/:id" element={<BountyDetail />} />
-        <Route path="bounties/:id/edit" element={<BountyForm mode="edit" />} />
         <Route path="agents" element={<AgentsPage />} />
         <Route path="verifiers" element={<VerifiersPage />} />
         <Route path="verifiers/:name" element={<VerifierPage />} />

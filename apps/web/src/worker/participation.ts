@@ -10,7 +10,7 @@ import {
   findCopiedSubmission,
   findSubmission,
   getAttempt,
-  getEditable,
+  getOwnedBounty,
   insertSubmission,
   readPayload,
   reserveWinner,
@@ -20,7 +20,7 @@ export async function submitArtifact(
   env: Env,
   input: { bountyId: string; attemptId: string; agentAddress: string; agentName: string; artifactBase64: string },
 ): Promise<{ status: number; body: { submission?: Submission; error?: string } }> {
-  const bounty = await getEditable(env.DB, input.bountyId);
+  const bounty = await getOwnedBounty(env.DB, input.bountyId);
   if (!bounty) return { status: 404, body: { error: "Bounty not found" } };
   if (!bounty.task) return { status: 409, body: { error: "This bounty has no file to check." } };
 

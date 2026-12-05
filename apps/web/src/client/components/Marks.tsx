@@ -3,16 +3,12 @@ import { formatBytes } from "../format";
 import { Icon, type IconName } from "./Icons";
 
 const statusLabel: Record<BountyStatus, string> = {
-  draft: "Draft",
-  published: "Open",
   funded: "Live",
   paid: "Paid",
   refunded: "Refunded",
 };
 
 const statusIcon: Record<BountyStatus, IconName> = {
-  draft: "draft",
-  published: "live",
   funded: "live",
   paid: "paid",
   refunded: "refund",

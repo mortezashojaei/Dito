@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBountySchema, fieldErrors, formatReward, updateBountySchema } from "./bounty";
+import { createBountySchema, fieldErrors, formatReward } from "./bounty";
 
 function validInput() {
   return {
@@ -65,12 +65,7 @@ describe("createBountySchema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("lets an edit keep the stored file", () => {
-    const { fileBase64: _file, ...rest } = validInput();
-    const parsed = updateBountySchema.parse(rest);
-    expect(parsed.fileBase64).toBeUndefined();
-    expect(parsed.fileName).toBe("sample.txt");
-  });
+
 });
 
 describe("swap and hook bounties", () => {

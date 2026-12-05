@@ -5,117 +5,89 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/worker/app";
 
 const testEnv = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] };
-
 const sample = textToBytes("Dito sample");
-
-function draft(overrides: Record<string, unknown> = {}) {
-  return {
-    title: "Compress the sample archive",
-    rewardAmount: "0.05",
-    rewardNetwork: "sepolia",
-    verifier: "compression",
-    fileName: "sample.txt",
-    fileBase64: encodeBase64(sample),
-    targetBytes: 80,
-    deadline: new Date(Date.now() + 86_400_000).toISOString(),
-    ...overrides,
-  };
+function offer(overrides: Record<string, unknown> = {}) {
+  return { title: "Compress the sample archive", rewardAmount: "0.05", rewardNetwork: "sepolia",
+    verifier: "compression", fileName: "sample.txt", fileBase64: encodeBase64(sample), targetBytes: 80,
+    deadline: new Date(Date.now() + 86_400_000).toISOString(), ...overrides };
 }
-
 beforeEach(async () => {
-  await testEnv.DB.exec("DROP TABLE IF EXISTS events");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS submissions");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS attempts");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS hosted_agents");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS agents");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS chain_receipts");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS memory_escrow");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS bounties");
-  await testEnv.DB.exec("DROP TABLE IF EXISTS d1_migrations");
+  for (const table of ["payment_sessions", "events", "submissions", "attempts", "hosted_agents", "agents", "chain_receipts", "memory_escrow", "bounties", "d1_migrations"]) {
+    await testEnv.DB.exec(`DROP TABLE IF EXISTS ${table}`);
+  }
   await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);
 });
+function request(path: string, body?: unknown, token?: string, method = "POST") {
+  return app.request(`https://dito.test/api/bounties${path}`, { method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }, testEnv);
+}
+async function prepare(overrides: Record<string, unknown> = {}) {
+  const response = await request("/checkout", offer(overrides));
+  expect(response.status).toBe(201);
+  return response.json<{ session: { id: string }; token: string }>();
+}
+async function listed() {
+  const response = await request("", undefined, undefined, "GET");
+  return (await response.json<{ bounties: Array<{ id: string; status: string }> }>()).bounties;
+}
 
-describe("bounty drafts", () => {
-  it("saves a draft, lists it, and reads it back without the edit token", async () => {
-    const created = await postDraft();
+describe("pay and publish", () => {
+  it("keeps checkout private until payment, then publishes an immutable bounty", async () => {
+    const { session, token } = await prepare();
+    expect(await listed()).toEqual([]);
+    expect((await request(`/${session.id}`, undefined, undefined, "GET")).status).toBe(404);
+    expect((await request(`/${session.id}/file`, undefined, undefined, "GET")).status).toBe(404);
+    expect((await request(`/checkout/${session.id}`, undefined, undefined, "GET")).status).toBe(401);
+    expect((await request(`/checkout/${session.id}`, undefined, token, "GET")).status).toBe(200);
+    expect((await request("", { sessionId: session.id })).status).toBe(401);
+    expect((await request("", { sessionId: session.id }, "wrong")).status).toBe(403);
+    const created = await request("", { sessionId: session.id, title: "Tampered" }, token);
     expect(created.status).toBe(201);
-    const body = await created.json<{ bounty: Record<string, unknown>; editToken: string }>();
-    expect(body.bounty.status).toBe("draft");
-    expect(body.bounty).not.toHaveProperty("editToken");
-    expect(body.bounty).not.toHaveProperty("edit_token_hash");
-    expect(typeof body.editToken).toBe("string");
-
-    const listed = await app.request("https://dito.test/api/bounties", {}, testEnv);
-    const listBody = await listed.json<{ bounties: Array<{ id: string }> }>();
-    expect(listBody.bounties.map((bounty) => bounty.id)).toContain(body.bounty.id);
-
-    const detail = await app.request(`https://dito.test/api/bounties/${body.bounty.id}`, {}, testEnv);
-    expect(detail.status).toBe(200);
-    const detailBody = await detail.json<{ bounty: { title: string } }>();
-    expect(detailBody.bounty.title).toBe("Compress the sample archive");
-    expect(detail.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("edits a draft with its token and rejects a missing or wrong token", async () => {
-    const created = await postDraft();
-    const { bounty, editToken } = await created.json<{ bounty: { id: string; createdAt: string }; editToken: string }>();
-
-    const missing = await patchDraft(bounty.id, { title: "Stolen" });
-    expect(missing.status).toBe(401);
-
-    const wrong = await patchDraft(bounty.id, { title: "Stolen" }, "not-the-token");
-    expect(wrong.status).toBe(403);
-
-    const updated = await patchDraft(bounty.id, { title: "Compress it further", fileBase64: undefined }, editToken);
-    expect(updated.status).toBe(200);
-    const updatedBody = await updated.json<{ bounty: { title: string; createdAt: string; status: string } }>();
-    expect(updatedBody.bounty.title).toBe("Compress it further");
-    expect(updatedBody.bounty.createdAt).toBe(bounty.createdAt);
-    expect(updatedBody.bounty.status).toBe("draft");
-
-    const detail = await app.request(`https://dito.test/api/bounties/${bounty.id}`, {}, testEnv);
-    const detailBody = await detail.json<{ bounty: { title: string } }>();
-    expect(detailBody.bounty.title).toBe("Compress it further");
-
-    const file = await app.request(`https://dito.test/api/bounties/${bounty.id}/file`, {}, testEnv);
-    expect(file.status).toBe(200);
+    const { bounty } = await created.json<{ bounty: Record<string, unknown> }>();
+    expect(bounty.status).toBe("funded");
+    expect(bounty.title).toBe("Compress the sample archive");
+    expect(bounty.fundTx).toBeTruthy();
+    expect(bounty.requesterAddress).toBeTruthy();
+    expect(bounty).not.toHaveProperty("editTokenHash");
+    expect(await listed()).toEqual([expect.objectContaining({ id: session.id, status: "funded" })]);
+    expect((await request(`/${session.id}`, offer({ title: "Changed" }), token, "PATCH")).status).toBe(404);
+    expect((await request(`/${session.id}/publish`, {}, token)).status).toBe(404);
+    expect((await request(`/${session.id}/funding`, {}, token)).status).toBe(404);
+    const file = await request(`/${session.id}/file`, undefined, undefined, "GET");
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(sample);
-    expect(file.headers.get("content-disposition")).toContain("sample.txt");
   });
 
-  it("rejects an invalid draft and an unknown bounty", async () => {
-    const invalid = await postDraft({ title: "  ", rewardAmount: "0" });
-    expect(invalid.status).toBe(400);
-    const invalidBody = await invalid.json<{ fields: Record<string, string> }>();
-    expect(invalidBody.fields.title).toBeTruthy();
-    expect(invalidBody.fields.rewardAmount).toBeTruthy();
+  it("retries confirmation without another bounty, receipt, or publication event", async () => {
+    const { session, token } = await prepare();
+    const first = await request("", { sessionId: session.id }, token);
+    expect(first.status).toBe(201);
+    const retry = await request("", { sessionId: session.id }, token);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(await first.json());
+    for (const table of ["bounties", "chain_receipts", "events", "memory_escrow"]) {
+      expect(await testEnv.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).toEqual({ n: 1 });
+    }
+  });
 
-    const missing = await app.request("https://dito.test/api/bounties/missing", {}, testEnv);
-    expect(missing.status).toBe(404);
+  it("rejects invalid offers, old creation requests, and unavailable networks", async () => {
+    expect((await request("", offer())).status).toBe(400);
+    expect((await request("/checkout", offer({ rewardAmount: "0" }))).status).toBe(400);
+    expect((await request("/checkout", offer({ rewardNetwork: "hedera-testnet" }))).status).toBe(503);
+    expect(await listed()).toEqual([]);
+  });
 
-    const health = await app.request("https://dito.test/api/health", {}, testEnv);
-    expect(await health.json()).toEqual({ ok: true });
+  it("hides historical unfunded rows without deleting them", async () => {
+    // Seed an old row using the schema before the new funding constraint.
+    await testEnv.DB.exec("DROP TRIGGER require_funded_bounty");
+    const { session, token } = await prepare();
+    await request("", { sessionId: session.id }, token);
+    await testEnv.DB.prepare("UPDATE bounties SET status = 'draft', fund_tx = NULL WHERE id = ?").bind(session.id).run();
+    expect(await listed()).toEqual([]);
+    expect((await request(`/${session.id}`, undefined, undefined, "GET")).status).toBe(404);
+    expect((await request(`/${session.id}/file`, undefined, undefined, "GET")).status).toBe(404);
+    expect((await request("?status=draft", undefined, undefined, "GET")).status).toBe(400);
+    expect(await testEnv.DB.prepare("SELECT COUNT(*) AS n FROM bounties").first()).toEqual({ n: 1 });
   });
 });
-
-function postDraft(overrides?: Record<string, unknown>): Promise<Response> {
-  return app.request(
-    "https://dito.test/api/bounties",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(draft(overrides)),
-    },
-    testEnv,
-  );
-}
-
-function patchDraft(id: string, overrides: Record<string, unknown>, token?: string): Promise<Response> {
-  const headers = new Headers({ "content-type": "application/json" });
-  if (token) headers.set("authorization", `Bearer ${token}`);
-  return app.request(
-    `https://dito.test/api/bounties/${id}`,
-    { method: "PATCH", headers, body: JSON.stringify(draft(overrides)) },
-    testEnv,
-  );
-}

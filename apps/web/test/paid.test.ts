@@ -16,7 +16,7 @@ const solver = privateKeyToAccount(solverKey);
 const rival = privateKeyToAccount(rivalKey);
 const text = "Dito ".repeat(80);
 
-function draft(overrides: Record<string, unknown> = {}) {
+function offer(overrides: Record<string, unknown> = {}) {
   return {
     title: "Compress the sample",
     rewardAmount: "0.02",
@@ -31,37 +31,23 @@ function draft(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(async () => {
-  for (const table of ["events", "submissions", "attempts", "hosted_agents", "agents", "chain_receipts", "memory_escrow", "bounties", "d1_migrations"]) {
+  for (const table of ["payment_sessions", "events", "submissions", "attempts", "hosted_agents", "agents", "chain_receipts", "memory_escrow", "bounties", "d1_migrations"]) {
     await testEnv.DB.exec(`DROP TABLE IF EXISTS ${table}`);
   }
   await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);
 });
 
 describe("paid compression bounty", () => {
-  it("publishes, funds, rejects a bad file, pays one solver, and ignores a replay", async () => {
-    const created = await postDraft();
-    const { bounty, editToken } = await created.json<{ bounty: { id: string }; editToken: string }>();
+  it("pays and publishes, rejects a bad file, pays one solver, and ignores a replay", async () => {
+    const created = await postBounty();
+    const { bounty, ownerToken } = await created.json<{ bounty: { id: string }; ownerToken: string }>();
 
-    const hedera = await postDraft({ rewardNetwork: "hedera-testnet" });
-    const hederaBody = await hedera.json<{ bounty: { id: string }; editToken: string }>();
-    const blocked = await publish(hederaBody.bounty.id, hederaBody.editToken);
-    if (blocked.status === 503) {
-      const blockedBody = await blocked.json<{ error: string }>();
-      expect(blockedBody.error).toMatch(/Hedera/);
-    } else {
-      expect(blocked.status).toBe(200);
-    }
-
-    const published = await publish(bounty.id, editToken);
-    expect(published.status).toBe(200);
-    const locked = await patchDraft(bounty.id, { title: "Changed" }, editToken);
-    expect(locked.status).toBe(409);
+    const locked = await patchBounty(bounty.id, { title: "Changed" }, ownerToken);
+    expect(locked.status).toBe(404);
 
     const unauthenticated = await app.request(`https://dito.test/api/bounties/${bounty.id}/attempts`, { method: "POST", body: "{}" }, testEnv);
     expect(unauthenticated.status).toBe(401);
 
-    const funded = await fund(bounty.id, editToken);
-    expect(funded.status).toBe(200);
 
     await register(solver, "Reference solver");
     await register(rival, "Rival solver");
@@ -118,7 +104,7 @@ describe("paid compression bounty", () => {
   });
 
   it("pays a hook that stays under the storage-read target and rejects the baseline", async () => {
-    const created = await postDraft({
+    const created = await postBounty({
       title: "Tighten the fee hook",
       verifier: "hook",
       fileName: "",
@@ -126,12 +112,8 @@ describe("paid compression bounty", () => {
       targetBytes: 1,
     });
     expect(created.status).toBe(201);
-    const { bounty, editToken } = await created.json<{ bounty: { id: string; verifier: string }; editToken: string }>();
+    const { bounty, ownerToken } = await created.json<{ bounty: { id: string; verifier: string }; ownerToken: string }>();
     expect(bounty.verifier).toBe("hook");
-    const published = await publish(bounty.id, editToken);
-    expect(published.status).toBe(200);
-    const funded = await fund(bounty.id, editToken);
-    expect(funded.status).toBe(200);
 
     await register(solver, "Reference solver");
     const attempt = await startAttempt(bounty.id, solver);
@@ -145,14 +127,12 @@ describe("paid compression bounty", () => {
   });
 
   it("refunds after the deadline and then refuses another payout", async () => {
-    const created = await postDraft();
-    const { bounty, editToken } = await created.json<{ bounty: { id: string }; editToken: string }>();
-    expect((await publish(bounty.id, editToken)).status).toBe(200);
-    expect((await fund(bounty.id, editToken)).status).toBe(200);
+    const created = await postBounty();
+    const { bounty, ownerToken } = await created.json<{ bounty: { id: string }; ownerToken: string }>();
 
     const tooEarly = await app.request(
       `https://dito.test/api/bounties/${bounty.id}/refund`,
-      { method: "POST", body: "{}", headers: { authorization: `Bearer ${editToken}`, "content-type": "application/json" } },
+      { method: "POST", body: "{}", headers: { authorization: `Bearer ${ownerToken}`, "content-type": "application/json" } },
       testEnv,
     );
     expect(tooEarly.status).toBe(409);
@@ -165,7 +145,7 @@ describe("paid compression bounty", () => {
 
     const refunded = await app.request(
       `https://dito.test/api/bounties/${bounty.id}/refund`,
-      { method: "POST", body: "{}", headers: { authorization: `Bearer ${editToken}`, "content-type": "application/json" } },
+      { method: "POST", body: "{}", headers: { authorization: `Bearer ${ownerToken}`, "content-type": "application/json" } },
       testEnv,
     );
     expect(refunded.status).toBe(200);
@@ -174,7 +154,7 @@ describe("paid compression bounty", () => {
 
     const second = await app.request(
       `https://dito.test/api/bounties/${bounty.id}/refund`,
-      { method: "POST", body: "{}", headers: { authorization: `Bearer ${editToken}`, "content-type": "application/json" } },
+      { method: "POST", body: "{}", headers: { authorization: `Bearer ${ownerToken}`, "content-type": "application/json" } },
       testEnv,
     );
     expect(second.status).toBe(409);
@@ -190,41 +170,26 @@ describe("paid compression bounty", () => {
   });
 });
 
-async function postDraft(overrides?: Record<string, unknown>): Promise<Response> {
-  return app.request(
-    "https://dito.test/api/bounties",
-    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(draft(overrides)) },
-    testEnv,
-  );
+async function postBounty(overrides?: Record<string, unknown>): Promise<Response> {
+  const prepared = await app.request("https://dito.test/api/bounties/checkout",
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(offer(overrides)) }, testEnv);
+  expect(prepared.status).toBe(201);
+  const { session, token } = await prepared.json<{ session: { id: string }; token: string }>();
+  const created = await app.request("https://dito.test/api/bounties", {
+    method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ sessionId: session.id }),
+  }, testEnv);
+  const body = await created.json<{ bounty: BountyDetail }>();
+  return Response.json({ ...body, ownerToken: token }, { status: created.status });
 }
 
-function publish(id: string, token: string): Promise<Response> {
-  return app.request(
-    `https://dito.test/api/bounties/${id}/publish`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: "{}",
-    },
-    testEnv,
-  );
-}
-
-function fund(id: string, token: string): Promise<Response> {
-  return app.request(
-    `https://dito.test/api/bounties/${id}/funding`,
-    { method: "POST", headers: { authorization: `Bearer ${token}` } },
-    testEnv,
-  );
-}
-
-function patchDraft(id: string, overrides: Record<string, unknown>, token: string): Promise<Response> {
+function patchBounty(id: string, overrides: Record<string, unknown>, token: string): Promise<Response> {
   return app.request(
     `https://dito.test/api/bounties/${id}`,
     {
       method: "PATCH",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify(draft(overrides)),
+      body: JSON.stringify(offer(overrides)),
     },
     testEnv,
   );

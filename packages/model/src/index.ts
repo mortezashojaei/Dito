@@ -16,7 +16,6 @@ export type {
   VerifierStats,
 } from "./activity";
 export {
-  bountyDraftInputSchema,
   bountyJourney,
   bountyStatusInfo,
   bountyStatuses,
@@ -32,13 +31,12 @@ export {
   maxFileBytes,
   rewardNetworkInfo,
   rewardNetworks,
-  updateBountySchema,
 } from "./bounty";
 export type {
   Bounty,
-  BountyDraftInput,
+  BountyInput,
+  PaymentSession,
   BountyStatus,
-  BountyUpdateInput,
   BountyVerifier,
   CompressionTask,
   RewardNetwork,

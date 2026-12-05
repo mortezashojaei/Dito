@@ -1,4 +1,4 @@
-import type { AgentProfile, Bounty, BountyDetail, BountyDraftInput, BountyUpdateInput, HostedLaunch, VerifierCheck, VerifierStats } from "@dito/model";
+import type { AgentProfile, Bounty, BountyDetail, BountyInput, PaymentSession, HostedLaunch, VerifierCheck, VerifierStats } from "@dito/model";
 
 export class ApiError extends Error {
   constructor(
@@ -20,18 +20,21 @@ export async function fetchBounty(id: string): Promise<BountyDetail> {
   return body.bounty;
 }
 
-export async function createBounty(input: BountyDraftInput): Promise<{ bounty: Bounty; editToken: string }> {
-  return requestJson("/api/bounties", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+export async function preparePayment(input: BountyInput): Promise<{ session: PaymentSession; token: string }> {
+  return requestJson("/api/bounties/checkout", { method: "POST", body: JSON.stringify(input) });
 }
 
-export async function updateBounty(id: string, input: BountyUpdateInput, editToken: string): Promise<Bounty> {
-  const body = await requestJson<{ bounty: Bounty }>(`/api/bounties/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(input),
-    headers: { authorization: `Bearer ${editToken}` },
+export async function fetchPaymentSession(id: string, token: string): Promise<PaymentSession> {
+  const body = await requestJson<{ session: PaymentSession }>(`/api/bounties/checkout/${id}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return body.session;
+}
+
+export async function payAndPublish(sessionId: string, token: string, txHash?: string): Promise<BountyDetail> {
+  const body = await requestJson<{ bounty: BountyDetail }>("/api/bounties", {
+    method: "POST", headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify({ sessionId, txHash }),
   });
   return body.bounty;
 }
@@ -106,36 +109,11 @@ export async function stopHosted(): Promise<void> {
   await requestJson("/api/agents/hosted/stop", { method: "POST" });
 }
 
-export async function publishBounty(id: string, editToken: string): Promise<BountyDetail> {
-  const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}/publish`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${editToken}` },
-  });
-  return body.bounty;
-}
-
-export async function fundLocally(id: string, editToken: string): Promise<BountyDetail> {
-  const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}/funding`, {
-    method: "POST",
-    body: "{}",
-    headers: { authorization: `Bearer ${editToken}` },
-  });
-  return body.bounty;
-}
-
-export async function confirmFunding(id: string, txHash: string): Promise<BountyDetail> {
-  const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}/funding`, {
-    method: "POST",
-    body: JSON.stringify({ txHash }),
-  });
-  return body.bounty;
-}
-
-export async function refundLocally(id: string, editToken: string): Promise<BountyDetail> {
+export async function refundLocally(id: string, ownerToken: string): Promise<BountyDetail> {
   const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}/refund`, {
     method: "POST",
     body: "{}",
-    headers: { authorization: `Bearer ${editToken}` },
+    headers: { authorization: `Bearer ${ownerToken}` },
   });
   return body.bounty;
 }

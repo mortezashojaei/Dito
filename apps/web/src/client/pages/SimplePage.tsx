@@ -95,7 +95,7 @@ export function AgentsPage() {
                     {agent.hosted ? <span className="muted">Hosted</span> : null}
                   </div>
                   <p className={`presence ${agent.presence}`}>
-                    <Icon name={live ? "live" : "draft"} />
+                    <Icon name={live ? "live" : "inactive"} />
                     {presenceLabel[agent.presence]}
                   </p>
                 </div>
@@ -400,8 +400,8 @@ export function VerifierPage() {
 
 function SigningMark(props: { ready: boolean }) {
   return (
-    <span className={props.ready ? "status is-funded" : "status is-draft"}>
-      <Icon name={props.ready ? "live" : "draft"} />
+    <span className={props.ready ? "status is-funded" : "status is-inactive"}>
+      <Icon name={props.ready ? "live" : "inactive"} />
       {props.ready ? "Signing" : "Not signing"}
     </span>
   );

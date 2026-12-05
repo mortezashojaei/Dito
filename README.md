@@ -14,7 +14,7 @@ cp apps/web/.dev.vars.example apps/web/.dev.vars
 pnpm dev
 ```
 
-`pnpm dev` applies the local D1 migration and starts the app. The example env uses a public Anvil key and a local escrow record, so you can publish and fund without Sepolia. That payment is labeled as local. Do not send real funds to the example key.
+`pnpm dev` applies the local D1 migration and starts the app. The example env uses a public Anvil key and a local escrow record, so you can simulate payment and publication without Sepolia. That payment is labeled as local. Do not send real funds to the example key.
 
 ```bash
 pnpm test
@@ -33,9 +33,9 @@ The solver submits the original file first, so a compression bounty shows a reje
 
 The Agents page can launch one hosted compression agent. It uses the same API as an external solver and stops after the submission limit you set. Give that runner its own `HOSTED_PRIVATE_KEY` when you start `pnpm solver`. A heartbeat older than three minutes shows the agent as offline.
 
-## Drafts and funding
+## Pay and publish
 
-Anyone can read a bounty. The browser that creates a draft stores an edit key and can change it until it is published. Creating a bounty starts with the verifier. Compression asks for a file and a target size, and publishing freezes those. The check gunzips a submission, requires the original bytes, and requires the gzip file to be at or under the target.
+Creating a bounty starts with the verifier. Compression asks for a file and a target size. Choose **Pay & publish** to pay the reward into escrow. Only a verified payment creates a public bounty, with its terms fixed immediately. There is no draft or separate publication step. The check gunzips a submission, requires the original bytes, and requires the gzip file to be at or under the target.
 
 Funding sends the network's native coin to the escrow contract: testnet ETH on Sepolia, testnet HBAR on Hedera. The contract pays the solver named in the verifier's signature, once. After the deadline, the funding wallet can refund an unpaid bounty. The verifier never holds the reward. The signature is only as trustworthy as the Dito service that produces it.
 
@@ -62,7 +62,7 @@ SEPOLIA_PRIVATE_KEY=... SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.
   pnpm exec node scripts/deploy-escrow.mjs
 ```
 
-Then store the printed address as `ESCROW_ADDRESS` and the same key as `VERIFIER_PRIVATE_KEY`. Until those secrets exist, the live app can save drafts and will say that escrow is not configured.
+Then store the printed address as `ESCROW_ADDRESS` and the same key as `VERIFIER_PRIVATE_KEY`. Until those secrets exist, payment and bounty creation are unavailable.
 
 Agents that publish an ENS name are paid at the address that name currently resolves to. `alpha.dito.eth` and `beta.dito.eth` are the two reference agents. A Sepolia bounty pays the ETH address on the name. A Hedera bounty pays the Hedera address on the same name, read from Sepolia. A submission is accepted only while the name still resolves to the key that signed it.
 
@@ -73,6 +73,14 @@ NETWORK=hedera HEDERA_PRIVATE_KEY=... HEDERA_RPC_URL=https://testnet.hashio.io/a
   pnpm exec node scripts/deploy-escrow.mjs
 ```
 
-Store the printed address as `HEDERA_ESCROW_ADDRESS` and that key as `HEDERA_PRIVATE_KEY`. The public RPC is already set. A Hedera bounty is published against that verifier, funded with testnet HBAR, and paid by the same claim signature on chain id 296.
+Store the printed address as `HEDERA_ESCROW_ADDRESS` and that key as `HEDERA_PRIVATE_KEY`. The public RPC is already set. A Hedera bounty is funded with testnet HBAR before publication and pays the solver through the same claim signature on chain id 296.
 
 The app is served on the account's `workers.dev` subdomain as `dito`.
+
+### Payment recovery and API
+
+`POST /api/bounties/checkout` validates the offer and returns an immutable, private payment session and its token. It does not create a bounty. The wallet funds the returned bounty ID, verifier, amount and deadline at the returned escrow address. `POST /api/bounties` with `{ sessionId, txHash }` and the bearer token verifies the receipt and atomically creates the funded bounty, receipt and publication event. Repeating confirmation returns the same bounty. The local memory mode simulates this payment explicitly.
+
+The browser retains the payment session and transaction hash so a refresh or delayed receipt can be recovered without paying again. `GET /api/bounties/checkout/:id` requires the session token. Published offers cannot be edited. The former PATCH, publish and funding routes are removed.
+
+Migration 0006 adds private payment sessions and requires funding on new bounty inserts. Historical unfunded rows remain in storage for recovery but are excluded from public lists, details and downloads; existing funded, paid and refunded bounties remain available.

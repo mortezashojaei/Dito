@@ -3,31 +3,29 @@ import {
   createBountySchema,
   fieldErrors,
   maxBountyJsonChars,
-  updateBountySchema,
   type Bounty,
-  type BountyDraftInput,
+  type BountyInput,
   type BountyStatus,
-  type BountyUpdateInput,
 } from "@dito/model";
 import { baselineHookSource, decodeBase64, encodeBase64, swapTaskText, textToBytes } from "@dito/verifier";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { authenticateAgent } from "./agent-auth";
-import { createEditToken, hashEditToken, hashesMatch } from "./edit-token";
+import { createOwnerToken, hashOwnerToken, hashesMatch } from "./owner-token";
 import type { Env } from "./env";
 import { ensureAttempt, submissionArtifact } from "./records";
 import { submitArtifact } from "./participation";
 import {
-  addPublishedEvent,
   bountyDetail,
-  draftRecord,
+  bountyRecord,
+  saveCheckout,
+  readCheckout,
+  completeCheckout,
+  type Checkout,
   getBounty,
-  getEditable,
-  insertDraft,
+  getOwnedBounty,
   listBounties,
-  markPublished,
   readPayload,
-  updateDraft,
 } from "./records";
 import { chainFor, confirmLiveFunding, confirmLiveRefund, simulateFunding, simulateRefund } from "./settlement";
 
@@ -40,16 +38,15 @@ const txSchema = z.object({
 export function createBountyRoutes(): Hono<{ Bindings: Env }> {
   const routes = new Hono<{ Bindings: Env }>();
   routes.get("/", list);
+  routes.post("/checkout", prepare);
+  routes.get("/checkout/:id", readSession);
   routes.post("/", create);
   routes.get("/:id/submissions/:submissionId", downloadSubmission);
   routes.get("/:id/file", downloadFile);
-  routes.post("/:id/publish", publish);
-  routes.post("/:id/funding", fund);
   routes.post("/:id/refund", refund);
   routes.post("/:id/attempts", startAttempt);
   routes.post("/:id/attempts/:attemptId/submissions", submit);
   routes.get("/:id", read);
-  routes.patch("/:id", update);
   return routes;
 }
 
@@ -60,18 +57,71 @@ async function list(c: AppContext): Promise<Response> {
   return c.json({ bounties });
 }
 
-async function create(c: AppContext): Promise<Response> {
-  const draft = await readDraft(c, "create");
-  if (draft instanceof Response) return draft;
-  const ready = materialize(draft);
+function publicSession(checkout: Checkout) {
+  const { bounty, escrowAddress, mode } = checkout;
+  return { id: bounty.id, title: bounty.title, rewardAmount: bounty.rewardAmount,
+    rewardNetwork: bounty.rewardNetwork, deadline: bounty.deadline,
+    verifierAddress: bounty.verifierAddress, escrowAddress, mode };
+}
+
+async function prepare(c: AppContext): Promise<Response> {
+  const json = await readJson(c);
+  if (json instanceof Response) return json;
+  const parsed = createBountySchema.safeParse(json);
+  if (!parsed.success) return c.json({ error: "Check the highlighted fields", fields: fieldErrors(parsed.error) }, 400);
+  const ready = materialize(parsed.data);
   const bytes = decodeBase64(ready.fileBase64);
   if (!bytes) return c.json({ error: "Choose a file", fields: { fileBase64: "Choose a file" } }, 400);
-  const now = new Date().toISOString();
-  const bounty = draftRecord(crypto.randomUUID(), ready, bytes.byteLength, now, now);
-  const editToken = createEditToken();
-  const saved = await insertDraft(c.env.DB, bounty, await hashEditToken(editToken), ready.fileBase64);
-  if (!saved) return c.json({ error: "Couldn't save this draft" }, 500);
-  return c.json({ bounty, editToken }, 201);
+  const chain = chainFor(c.env, ready.rewardNetwork);
+  if (!chain.ready || !chain.verifierAddress || !chain.escrowAddress) {
+    return c.json({ error: `${ready.rewardNetwork === "hedera-testnet" ? "Hedera" : "Sepolia"} escrow is not configured.` }, 503);
+  }
+  const token = createOwnerToken();
+  const checkout: Checkout = {
+    bounty: bountyRecord(crypto.randomUUID(), ready, bytes.byteLength, chain.verifierAddress),
+    fileBase64: ready.fileBase64, tokenHash: await hashOwnerToken(token),
+    escrowAddress: chain.escrowAddress, mode: chain.mode,
+  };
+  await saveCheckout(c.env.DB, checkout);
+  return c.json({ session: publicSession(checkout), token }, 201);
+}
+
+async function authorizedSession(c: AppContext, id: string): Promise<Checkout | Response> {
+  const checkout = await readCheckout(c.env.DB, id);
+  if (!checkout) return c.json({ error: "Payment session not found." }, 404);
+  const token = readBearer(c);
+  if (!token) return c.json({ error: "Payment session token required." }, 401);
+  if (!hashesMatch(await hashOwnerToken(token), checkout.tokenHash)) return c.json({ error: "Invalid payment session token." }, 403);
+  return checkout;
+}
+
+async function readSession(c: AppContext): Promise<Response> {
+  const checkout = await authorizedSession(c, c.req.param("id") ?? "");
+  if (checkout instanceof Response) return checkout;
+  return c.json({ session: { ...publicSession(checkout), completed: Boolean(await getBounty(c.env.DB, checkout.bounty.id)) } });
+}
+
+async function create(c: AppContext): Promise<Response> {
+  const json = await readJson(c);
+  if (json instanceof Response) return json;
+  const parsed = z.object({ sessionId: z.string().uuid(), txHash: txSchema.shape.txHash.optional() }).safeParse(json);
+  if (!parsed.success) return c.json({ error: "Prepare a payment session and confirm payment to publish." }, 400);
+  const checkout = await authorizedSession(c, parsed.data.sessionId);
+  if (checkout instanceof Response) return checkout;
+  const existing = await bountyDetail(c.env.DB, checkout.bounty.id);
+  if (existing) return c.json({ bounty: existing }, 200);
+  const chain = chainFor(c.env, checkout.bounty.rewardNetwork);
+  if (chain.mode !== checkout.mode) return c.json({ error: "The payment network configuration changed." }, 409);
+  if (chain.mode !== "memory" && !parsed.data.txHash) return c.json({ error: "Payment is required to publish." }, 402);
+  if (chain.mode === "memory" && Date.parse(checkout.bounty.deadline) <= Date.now()) {
+    return c.json({ error: "The payment session deadline has passed." }, 409);
+  }
+  const proof = chain.mode === "memory"
+    ? await simulateFunding(c.env, checkout.bounty)
+    : await confirmLiveFunding(c.env, checkout.bounty, parsed.data.txHash as `0x${string}`, checkout.escrowAddress);
+  if (!proof.ok) return c.json({ error: proof.reason }, proof.reason.includes("not on") ? 425 : proof.reason === "The funding transaction failed." ? 422 : 400);
+  await completeCheckout(c.env.DB, checkout, proof);
+  return c.json({ bounty: await bountyDetail(c.env.DB, checkout.bounty.id) }, 201);
 }
 
 async function read(c: AppContext): Promise<Response> {
@@ -80,81 +130,6 @@ async function read(c: AppContext): Promise<Response> {
   const bounty = await bountyDetail(c.env.DB, id);
   if (!bounty) return c.json({ error: "Bounty not found" }, 404);
   return c.json({ bounty });
-}
-
-async function update(c: AppContext): Promise<Response> {
-  const existing = await editable(c);
-  if (existing instanceof Response) return existing;
-  if (existing.status !== "draft") return c.json({ error: "Published bounties stay fixed." }, 409);
-  const draft = await readDraft(c, "update");
-  if (draft instanceof Response) return draft;
-  const ready = draft.verifier === "compression" ? draft : materialize(draft);
-  const replacement = ready.fileBase64 ? decodeBase64(ready.fileBase64) : null;
-  if (ready.fileBase64 && !replacement) return c.json({ error: "Choose a file", fields: { fileBase64: "Choose a file" } }, 400);
-  if (!replacement && !existing.task) return c.json({ error: "Choose a file", fields: { fileBase64: "Choose a file" } }, 400);
-  const fileName = replacement ? ready.fileName : existing.task?.fileName ?? ready.fileName;
-  const byteLength = replacement ? replacement.byteLength : existing.task?.byteLength ?? 0;
-  const bounty = draftRecord(existing.id, { ...ready, fileName }, byteLength, existing.createdAt, new Date().toISOString());
-  const storedFile = draft.verifier === "compression" ? (draft.fileBase64 ?? null) : (ready.fileBase64 ?? null);
-  const saved = await updateDraft(c.env.DB, bounty, storedFile);
-  if (!saved) return c.json({ error: "Couldn't save this draft" }, 500);
-  return c.json({ bounty });
-}
-
-async function publish(c: AppContext): Promise<Response> {
-  const existing = await editable(c);
-  if (existing instanceof Response) return existing;
-  if (existing.status !== "draft") return c.json({ error: "Published bounties stay fixed." }, 409);
-  if (!existing.task) return c.json({ error: "This bounty is missing its task." }, 409);
-  if (existing.verifier === "swap" && existing.rewardNetwork !== "hedera-testnet") {
-    return c.json({ error: "A swap bounty pays on Hedera." }, 409);
-  }
-  if (existing.verifier === "hook" && existing.rewardNetwork !== "sepolia") {
-    return c.json({ error: "A hook bounty pays on Sepolia." }, 409);
-  }
-  if (existing.rewardNetwork !== "sepolia" && existing.rewardNetwork !== "hedera-testnet") {
-    return c.json({ error: "Choose a network." }, 409);
-  }
-  if (Date.parse(existing.deadline) <= Date.now()) return c.json({ error: "Choose a deadline in the future." }, 409);
-
-  const chain = chainFor(c.env, existing.rewardNetwork);
-  const networkName = existing.rewardNetwork === "hedera-testnet" ? "Hedera" : "Sepolia";
-  if (!chain.ready || !chain.verifierAddress) return c.json({ error: `${networkName} escrow is not configured.` }, 503);
-
-  const published = await markPublished(c.env.DB, {
-    id: existing.id,
-    verifierAddress: chain.verifierAddress,
-    updatedAt: new Date().toISOString(),
-  });
-  if (!published) return c.json({ error: "Couldn't publish this bounty" }, 409);
-  await addPublishedEvent(c.env.DB, existing.id);
-  const bounty = await bountyDetail(c.env.DB, existing.id);
-  return c.json({ bounty });
-}
-
-async function fund(c: AppContext): Promise<Response> {
-  const id = c.req.param("id");
-  if (!id) return c.json({ error: "Bounty not found" }, 404);
-  const bounty = await getBounty(c.env.DB, id);
-  if (!bounty) return c.json({ error: "Bounty not found" }, 404);
-  if (bounty.status !== "published") return c.json({ error: "This bounty is not waiting for funding." }, 409);
-
-  const chain = chainFor(c.env, bounty.rewardNetwork);
-  if (chain.mode === "memory") {
-    const allowed = await editable(c, bounty.id);
-    if (allowed instanceof Response) return allowed;
-    const result = await simulateFunding(c.env, bounty);
-    if (!result.ok) return c.json({ error: result.reason }, 409);
-    return c.json({ bounty: await bountyDetail(c.env.DB, bounty.id) });
-  }
-
-  const json = await readJson(c);
-  if (json instanceof Response) return json;
-  const parsed = txSchema.safeParse(json);
-  if (!parsed.success) return c.json({ error: "Enter the funding transaction hash." }, 400);
-  const result = await confirmLiveFunding(c.env, bounty, parsed.data.txHash as `0x${string}`);
-  if (!result.ok) return c.json({ error: result.reason }, 400);
-  return c.json({ bounty: await bountyDetail(c.env.DB, bounty.id) });
 }
 
 async function refund(c: AppContext): Promise<Response> {
@@ -242,7 +217,7 @@ async function downloadSubmission(c: AppContext): Promise<Response> {
 }
 
 async function refundLocally(c: AppContext, bounty: Bounty): Promise<Response | null> {
-  const allowed = await editable(c, bounty.id);
+  const allowed = await owned(c, bounty.id);
   if (allowed instanceof Response) return allowed;
   const result = await simulateRefund(c.env, bounty);
   if (!result.ok) return c.json({ error: result.reason }, 409);
@@ -257,26 +232,16 @@ async function refundOnChain(c: AppContext, bounty: Bounty, json: unknown): Prom
   return null;
 }
 
-async function editable(c: AppContext, id = c.req.param("id")): Promise<NonNullable<Awaited<ReturnType<typeof getEditable>>> | Response> {
+async function owned(c: AppContext, id = c.req.param("id")): Promise<NonNullable<Awaited<ReturnType<typeof getOwnedBounty>>> | Response> {
   if (!id) return c.json({ error: "Bounty not found" }, 404);
-  const existing = await getEditable(c.env.DB, id);
+  const existing = await getOwnedBounty(c.env.DB, id);
   if (!existing) return c.json({ error: "Bounty not found" }, 404);
   const token = readBearer(c);
-  if (!token) return c.json({ error: "This draft can be edited from the browser that created it" }, 401);
-  if (!hashesMatch(await hashEditToken(token), existing.editTokenHash)) {
-    return c.json({ error: "This browser can't edit this draft" }, 403);
+  if (!token) return c.json({ error: "Use the browser that created this bounty" }, 401);
+  if (!hashesMatch(await hashOwnerToken(token), existing.ownerTokenHash)) {
+    return c.json({ error: "This browser cannot manage this bounty" }, 403);
   }
   return existing;
-}
-
-async function readDraft(c: AppContext, mode: "create"): Promise<BountyDraftInput | Response>;
-async function readDraft(c: AppContext, mode: "update"): Promise<BountyUpdateInput | Response>;
-async function readDraft(c: AppContext, mode: "create" | "update"): Promise<BountyDraftInput | BountyUpdateInput | Response> {
-  const json = await readJson(c);
-  if (json instanceof Response) return json;
-  const parsed = (mode === "create" ? createBountySchema : updateBountySchema).safeParse(json);
-  if (!parsed.success) return c.json({ error: "Check the highlighted fields", fields: fieldErrors(parsed.error) }, 400);
-  return parsed.data;
 }
 
 async function readJson(c: AppContext): Promise<unknown | Response> {
@@ -289,19 +254,19 @@ async function readJson(c: AppContext): Promise<unknown | Response> {
   }
 }
 
-function materialize<T extends BountyDraftInput | BountyUpdateInput>(draft: T): T & { fileName: string; fileBase64: string; targetBytes: number } {
-  if (draft.verifier === "swap") {
-    return { ...draft, fileName: "swap.json", fileBase64: encodeBase64(textToBytes(swapTaskText())), targetBytes: 1 };
+function materialize<T extends BountyInput>(input: T): T & { fileName: string; fileBase64: string; targetBytes: number } {
+  if (input.verifier === "swap") {
+    return { ...input, fileName: "swap.json", fileBase64: encodeBase64(textToBytes(swapTaskText())), targetBytes: 1 };
   }
-  if (draft.verifier === "hook") {
+  if (input.verifier === "hook") {
     return {
-      ...draft,
+      ...input,
       fileName: "BaselineHook.sol",
       fileBase64: encodeBase64(textToBytes(baselineHookSource)),
-      targetBytes: draft.targetBytes ?? 1,
+      targetBytes: input.targetBytes ?? 1,
     };
   }
-  return { ...draft, fileName: draft.fileName, fileBase64: draft.fileBase64 ?? "", targetBytes: draft.targetBytes ?? 0 };
+  return { ...input, fileName: input.fileName, fileBase64: input.fileBase64 ?? "", targetBytes: input.targetBytes ?? 0 };
 }
 
 function readBearer(c: AppContext): string | null {

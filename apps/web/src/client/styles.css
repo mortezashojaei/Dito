@@ -212,9 +212,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 .status .icon { width: 15px; height: 15px; }
 
-.status.is-draft { color: var(--pending); }
+.status.is-inactive { color: var(--pending); }
 
-.status.is-published { color: var(--ink); }
 
 .status.is-funded { color: var(--accent); }
 
@@ -886,7 +885,6 @@ a.file-name { color: var(--accent); }
 
 .presence.available .icon,
 .presence.working .icon,
-.status.is-published .icon,
 .status.is-funded .icon {
   animation: breathe 2.4s ease-in-out infinite;
 }
@@ -1241,8 +1239,7 @@ select:focus-visible {
 
 /* ───────────── UX pass: shared marks ───────────── */
 
-.status.is-funded .icon,
-.status.is-published .icon { animation: breathe 2.4s ease-in-out infinite; }
+.status.is-funded .icon { animation: breathe 2.4s ease-in-out infinite; }
 
 @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
 
@@ -1339,7 +1336,6 @@ select:focus-visible {
 
 .bounty-link { grid-template-columns: minmax(0, 1fr) auto 16px; }
 .ledger-reward time { display: block; margin-top: 0.3rem; font-size: 0.84rem; font-weight: 700; }
-.ledger > li.is-draft .bounty-link strong { color: var(--muted); }
 
 .ledger.is-skeleton > li { display: flex; flex-direction: column; gap: 0.55rem; padding: 1.1rem 1.15rem; }
 .bone {

@@ -7,7 +7,7 @@ import { Icon } from "../components/Icons";
 import { Figures, shortAddress, StatusMark, type Figure } from "../components/Marks";
 import { NextStep } from "../components/NextStep";
 import { Timeline } from "../components/Timeline";
-import { readEditToken } from "../edit-token";
+import { readOwnerToken } from "../owner-token";
 import { formatBytes, formatDeadline, timeLeft } from "../format";
 import { usePageTitle } from "../use-page-title";
 
@@ -65,7 +65,7 @@ export function BountyDetail() {
   }, [id]);
 
   useEffect(() => {
-    if (!bounty || (bounty.status !== "published" && bounty.status !== "funded")) return;
+    if (!bounty || bounty.status !== "funded") return;
     const timer = window.setInterval(() => setAttempt((value) => value + 1), 4000);
     return () => window.clearInterval(timer);
   }, [bounty?.id, bounty?.status]);
@@ -98,12 +98,12 @@ export function BountyDetail() {
   }
 
   const network = rewardNetworkInfo[bounty.rewardNetwork];
-  const mine = Boolean(readEditToken(bounty.id));
+  const mine = Boolean(readOwnerToken(bounty.id));
   const started = bounty.attempts.length > 0;
   const submitted = bounty.attempts.some((item) => item.submissions.length > 0);
   const accepted = bounty.attempts.some((item) => item.submissions.some((submission) => submission.verdict === "accepted"));
   const steps = journeySteps({ status: bounty.status, started, submitted, accepted });
-  const local = config?.mode === "memory" && bounty.status !== "draft";
+  const local = config?.mode === "memory" && bounty.rewardNetwork === "sepolia";
   const open = bounty.status !== "paid" && bounty.status !== "refunded";
   const events = [...bounty.events].reverse();
   const visibleEvents = allEvents ? events : events.slice(0, shownEvents);

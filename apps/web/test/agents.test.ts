@@ -9,7 +9,7 @@ const testEnv = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migrati
 const account = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
 
 beforeEach(async () => {
-  for (const table of ["events", "submissions", "attempts", "hosted_agents", "agents", "chain_receipts", "memory_escrow", "bounties", "d1_migrations"]) {
+  for (const table of ["payment_sessions", "events", "submissions", "attempts", "hosted_agents", "agents", "chain_receipts", "memory_escrow", "bounties", "d1_migrations"]) {
     await testEnv.DB.exec(`DROP TABLE IF EXISTS ${table}`);
   }
   await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);

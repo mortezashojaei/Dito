@@ -27,7 +27,9 @@ import { sepolia as sepoliaChain } from "viem/chains";
 import type { Bounty, RewardNetwork } from "@dito/model";
 import type { Env } from "./env";
 import { resolveAgent } from "./ens";
-import { agentEnsName, applyFunding, applyPayment, applyRefund, getEditable, notePayoutReverted, setClaimTx, winnerSubmission, fundedWithoutPayment } from "./records";
+import { agentEnsName, applyPayment, applyRefund, getOwnedBounty, notePayoutReverted, setClaimTx, winnerSubmission, fundedWithoutPayment } from "./records";
+
+export type FundingProof = { ok: true; txHash: string; requester: string } | { ok: false; reason: string };
 
 const localRequester = getAddress("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
@@ -129,7 +131,7 @@ export function publicConfig(env: Env) {
   };
 }
 
-export async function simulateFunding(env: Env, bounty: Bounty): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function simulateFunding(env: Env, bounty: Bounty): Promise<FundingProof> {
   const chain = readChain(env);
   if (chain.mode !== "memory" || !chain.ready || !chain.verifierAddress) {
     return { ok: false, reason: "Local funding is not enabled." };
@@ -148,15 +150,17 @@ export async function simulateFunding(env: Env, bounty: Bounty): Promise<{ ok: t
       .bind(key, localRequester, chain.verifierAddress, rewardWei(bounty.rewardAmount).toString(), deadlineSeconds(bounty.deadline), txHash)
       .run();
   }
-  return applyFunding(env.DB, { bountyId: bounty.id, txHash, requester: localRequester });
+  return { ok: true, txHash, requester: localRequester };
 }
 
 export async function confirmLiveFunding(
   env: Env,
   bounty: Bounty,
   txHash: Hex,
-): Promise<{ ok: true } | { ok: false; reason: string }> {
+  escrowAddress?: Address,
+): Promise<FundingProof> {
   const chain = chainFor(env, bounty.rewardNetwork);
+  if (escrowAddress) chain.escrowAddress = escrowAddress;
   const networkName = chain.mode === "hedera" ? "Hedera" : "Sepolia";
   if (chain.mode === "memory" || !chain.ready || !chain.escrowAddress || !chain.verifierAddress || !bounty.verifierAddress) {
     return { ok: false, reason: `${networkName} escrow is not configured.` };
@@ -173,9 +177,9 @@ export async function confirmLiveFunding(
   const verifierMatches = funded.verifier.toLowerCase() === bounty.verifierAddress.toLowerCase();
   const bountyMatches = funded.bountyId.toLowerCase() === expectedKey.toLowerCase();
   if (!amountMatches || !deadlineMatches || !verifierMatches || !bountyMatches) {
-    return { ok: false, reason: "The amount, deadline, or verifier does not match the published bounty." };
+    return { ok: false, reason: "The amount, deadline, or verifier does not match the payment session." };
   }
-  return applyFunding(env.DB, { bountyId: bounty.id, txHash, requester: getAddress(funded.requester) });
+  return { ok: true, txHash: txHash.toLowerCase(), requester: getAddress(funded.requester) };
 }
 
 export async function simulateRefund(env: Env, bounty: Bounty): Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -215,7 +219,7 @@ export async function confirmLiveRefund(
 }
 
 export async function confirmPayout(env: Env, bountyId: string): Promise<void> {
-  const bounty = await getEditable(env.DB, bountyId);
+  const bounty = await getOwnedBounty(env.DB, bountyId);
   if (!bounty) return;
   if (bounty.status === "paid") {
     if (bounty.claimTx) await applyPayment(env.DB, { bountyId, txHash: bounty.claimTx });

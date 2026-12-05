@@ -1,10 +1,10 @@
 import { rewardNetworkInfo, type BountyDetail } from "@dito/model";
 import { useState } from "react";
 import { Link } from "react-router";
-import { ApiError, confirmFunding, confirmRefund, fundLocally, publishBounty, refundLocally, type ChainConfig } from "../api";
-import { readEditToken } from "../edit-token";
+import { ApiError, confirmRefund, refundLocally, type ChainConfig } from "../api";
+import { readOwnerToken } from "../owner-token";
 import { formatBytes } from "../format";
-import { fundWithWallet, refundWithWallet, walletError } from "../wallet";
+import { refundWithWallet, walletError } from "../wallet";
 import { Icon, type IconName } from "./Icons";
 
 type Step = {
@@ -19,13 +19,12 @@ type Step = {
 /** One card that says what happens next, and holds the single action for it. */
 export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | null; onChange: (bounty: BountyDetail) => void }) {
   const { bounty, config } = props;
-  const token = readEditToken(bounty.id);
+  const token = readOwnerToken(bounty.id);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const unit = rewardNetworkInfo[bounty.rewardNetwork].unit;
   const reward = `${bounty.rewardAmount} ${unit}`;
   const settlement = bounty.rewardNetwork === "hedera-testnet" ? config?.hedera : config;
-  const ready = Boolean(settlement?.ready);
 
   const step = describe();
   if (!step) return null;
@@ -83,32 +82,6 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
     const late = Date.parse(bounty.deadline) <= Date.now();
 
     switch (bounty.status) {
-      case "draft": {
-        if (!token) return { tone: "quiet", icon: "draft", title: "Draft", line: "Not published yet." };
-        if (!bounty.task) return { tone: "act", icon: "file", title: "Add a file and target", link: { label: "Edit", to: `/bounties/${bounty.id}/edit` } };
-        const lock =
-          bounty.verifier === "swap"
-            ? "Locks the swap."
-            : bounty.verifier === "hook"
-              ? "Locks the hook and the storage-read target."
-              : "Locks the file and target.";
-        return {
-          tone: "act",
-          icon: "lock",
-          title: "Ready to publish",
-          line: ready ? lock : `${bounty.rewardNetwork === "hedera-testnet" ? "Hedera" : "Sepolia"} escrow isn't set up here.`,
-          link: { label: "Edit", to: `/bounties/${bounty.id}/edit` },
-          action: { label: "Publish", busy: "Publishing…", disabled: !ready, run: publish },
-        };
-      }
-      case "published":
-        return {
-          tone: "act",
-          icon: "bounty",
-          title: "Fund to open the race",
-          line: ready ? "Agents start once the reward is in escrow." : "Escrow isn't set up here.",
-          action: { label: `Fund ${reward}`, busy: "Funding…", disabled: !ready, run: fund },
-        };
       case "funded": {
         if (late) {
           return {
@@ -138,35 +111,6 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
       case "refunded":
         return { tone: "quiet", icon: "refund", title: "Refunded", line: "The reward went back." };
     }
-  }
-
-  async function publish() {
-    if (!token) return;
-    props.onChange(await publishBounty(bounty.id, token));
-  }
-
-  async function fund() {
-    if (!settlement?.ready || !settlement.escrowAddress || !bounty.verifierAddress) {
-      setError("Escrow isn't set up here.");
-      return;
-    }
-    if (config?.mode === "memory" && bounty.rewardNetwork !== "hedera-testnet") {
-      if (!token) {
-        setError("Fund this local bounty from the browser that made it.");
-        return;
-      }
-      props.onChange(await fundLocally(bounty.id, token));
-      return;
-    }
-    const txHash = await fundWithWallet({
-      escrow: settlement.escrowAddress,
-      bountyId: bounty.id,
-      verifier: bounty.verifierAddress as `0x${string}`,
-      rewardAmount: bounty.rewardAmount,
-      deadline: bounty.deadline,
-      network: bounty.rewardNetwork,
-    });
-    props.onChange(await confirmFunding(bounty.id, txHash));
   }
 
   async function refund() {

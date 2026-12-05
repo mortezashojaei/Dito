@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type IconName = "bounty" | "agent" | "verifier" | "file" | "time" | "live" | "draft" | "paid" | "refund" | "no" | "upload" | "copy" | "sign" | "lock" | "gunzip" | "match" | "target";
+export type IconName = "bounty" | "agent" | "verifier" | "file" | "time" | "live" | "inactive" | "paid" | "refund" | "no" | "upload" | "copy" | "sign" | "lock" | "gunzip" | "match" | "target";
 
 export function Icon(props: { name: IconName; className?: string }) {
   return (
@@ -60,7 +60,7 @@ const glyphs: Record<IconName, ReactNode> = {
       <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />
     </>
   ),
-  draft: <circle cx="12" cy="12" r="7" />,
+  inactive: <circle cx="12" cy="12" r="7" />,
   paid: <path d="M6.2 12.4 10.2 16.2 17.8 8" />,
   refund: (
     <>

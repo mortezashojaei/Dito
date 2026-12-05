@@ -4,14 +4,11 @@ import { Link, useSearchParams } from "react-router";
 import { ApiError, listBounties } from "../api";
 import { Icon } from "../components/Icons";
 import { Figures, StatusMark } from "../components/Marks";
-import { readEditToken } from "../edit-token";
 import { formatDay, timeLeft } from "../format";
 import { usePageTitle } from "../use-page-title";
 
 const rank: Record<BountyStatus, number> = {
   funded: 0,
-  published: 1,
-  draft: 2,
   paid: 3,
   refunded: 4,
 };
@@ -19,8 +16,6 @@ const rank: Record<BountyStatus, number> = {
 const filters = [
   { id: "all", label: "All", match: () => true },
   { id: "live", label: "Live", match: (status: BountyStatus) => status === "funded" },
-  { id: "open", label: "Needs funding", match: (status: BountyStatus) => status === "published" },
-  { id: "draft", label: "Drafts", match: (status: BountyStatus) => status === "draft" },
   { id: "done", label: "Done", match: (status: BountyStatus) => status === "paid" || status === "refunded" },
 ] as const;
 
@@ -123,14 +118,12 @@ export function BountyList() {
           {shown.map((bounty) => {
             const open = bounty.status !== "paid" && bounty.status !== "refunded";
             const late = open && Date.parse(bounty.deadline) <= Date.now();
-            const mine = bounty.status === "draft" && Boolean(readEditToken(bounty.id));
             return (
               <li key={bounty.id} className={`is-${bounty.status}`}>
                 <Link className="bounty-link" to={`/bounties/${bounty.id}`}>
                   <span className="bounty-main">
                     <span className="status-row">
                       <StatusMark status={bounty.status} />
-                      {mine ? <span className="mine-tag">Yours</span> : null}
                     </span>
                     <strong>{bounty.title}</strong>
                     {bounty.verifier === "compression" && bounty.task ? (
