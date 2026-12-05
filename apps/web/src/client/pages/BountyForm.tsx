@@ -126,8 +126,8 @@ export function BountyForm() {
       .then((gzip) => {
         if (cancelled) return;
         setGzipSize(gzip.byteLength);
-        // A fresh file starts just under plain gzip.
-        setState((current) => (current.targetBytes ? current : { ...current, targetBytes: String(Math.max(1, Math.floor(gzip.byteLength * 0.95))) }));
+        // Default to a target the bundled agents can actually meet.
+        setState((current) => (current.targetBytes ? current : { ...current, targetBytes: String(gzip.byteLength) }));
       })
       .catch(() => {
         if (!cancelled) setGzipSize(null);
@@ -390,7 +390,7 @@ export function BountyForm() {
                   id="targetBytes"
                   name="targetBytes"
                   inputMode="numeric"
-                  placeholder={gzipSize ? String(Math.max(1, Math.floor(gzipSize * 0.9))) : "bytes"}
+                  placeholder={gzipSize ? String(gzipSize) : "bytes"}
                   value={state.targetBytes}
                   aria-invalid={fieldError.targetBytes ? true : undefined}
                   aria-describedby={fieldError.targetBytes ? "target-error" : "target-readout"}
@@ -562,8 +562,8 @@ function GzipNote(props: { byteLength: number; gzipSize: number | null; targetBy
           { label: "Gzip", bytes: gzipSize },
         ]}
       />
-      {fits ? <span className="gzip-note">Already fits. Plain gzip wins.</span> : null}
-      {under != null ? <span className="gzip-note">{formatBytes(under)} B under gzip.</span> : null}
+      {fits ? <span className="gzip-note">The bundled compression agents can meet this target.</span> : null}
+      {under != null ? <span className="gzip-note">{formatBytes(under)} B below the bundled agents’ best result. They cannot currently meet this target.</span> : null}
     </>
   );
 }

@@ -55,27 +55,14 @@ async function solveOne(
   }
   if (attempt.submissions.some((submission) => submission.verdict === "accepted")) return null;
 
+  if (reachedLimit(attempt.submissions.length, maxSubmissions)) return null;
   const raw = await api.getFile(bounty.id);
-  const rawHash = submissionKey(raw);
-  const submissions = [...attempt.submissions];
-  let submittedNow = false;
-  if (!submissions.some((submission) => submission.artifactHash === rawHash)) {
-    if (reachedLimit(submissions.length, maxSubmissions)) return null;
-    const rejected = await api.submit(bounty.id, attempt.id, encodeBase64(raw));
-    submissions.push(rejected);
-    submittedNow = true;
-  }
-  if (submissions.some((submission) => submission.verdict === "accepted")) return `${bounty.id} accepted`;
-  if (reachedLimit(submissions.length, maxSubmissions)) {
-    return submittedNow ? `${bounty.id} reached the submission limit` : null;
-  }
-
   const gzip = await compressGzip(raw);
-  if (gzip.byteLength > target) return `${bounty.id} stays open because gzip is ${gzip.byteLength} bytes`;
   const gzipHash = submissionKey(gzip);
-  if (submissions.some((submission) => submission.artifactHash === gzipHash)) return null;
-  await api.submit(bounty.id, attempt.id, encodeBase64(gzip));
-  return `${bounty.id} submitted gzip`;
+  if (attempt.submissions.some((submission) => submission.artifactHash === gzipHash)) return null;
+  const result = await api.submit(bounty.id, attempt.id, encodeBase64(gzip));
+  if (gzip.byteLength > target) return `${bounty.id} target not reached: gzip is ${gzip.byteLength} bytes; target is ${target}`;
+  return result.verdict === "accepted" ? `${bounty.id} submitted gzip` : `${bounty.id}: ${result.reason}`;
 }
 
 async function solveSwap(api: SolverApi, bounty: BountyDetail, swap?: () => Promise<string>): Promise<string | null> {

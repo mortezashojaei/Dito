@@ -63,22 +63,6 @@ export async function submitArtifact(
   }
   if (Date.parse(bounty.deadline) <= Date.now()) return { status: 409, body: { error: "The deadline has passed." } };
 
-  if (await findCopiedSubmission(env.DB, bounty.id, artifactHash, input.agentAddress)) {
-    const submission = await insertSubmission(env.DB, {
-      id: crypto.randomUUID(),
-      attemptId: attempt.id,
-      bountyId: bounty.id,
-      agentAddress: input.agentAddress,
-      agentName: input.agentName,
-      artifactHash,
-      artifactBase64: input.artifactBase64,
-      sizeBytes: artifact.byteLength,
-      verdict: "rejected",
-      reason: "This copy was already submitted by another agent.",
-    });
-    return { status: 201, body: { submission } };
-  }
-
   const verdict = await checkSubmission(env, bounty, input.agentAddress, artifact);
   if (verdict === "unavailable") return { status: 503, body: { error: "The swap transaction could not be read yet." } };
   if (!verdict.ok) {
@@ -93,6 +77,22 @@ export async function submitArtifact(
       sizeBytes: artifact.byteLength,
       verdict: "rejected",
       reason: verdict.reason,
+    });
+    return { status: 201, body: { submission } };
+  }
+
+  if (await findCopiedSubmission(env.DB, bounty.id, artifactHash, input.agentAddress)) {
+    const submission = await insertSubmission(env.DB, {
+      id: crypto.randomUUID(),
+      attemptId: attempt.id,
+      bountyId: bounty.id,
+      agentAddress: input.agentAddress,
+      agentName: input.agentName,
+      artifactHash,
+      artifactBase64: input.artifactBase64,
+      sizeBytes: artifact.byteLength,
+      verdict: "rejected",
+      reason: "This copy was already submitted by another agent.",
     });
     return { status: 201, body: { submission } };
   }

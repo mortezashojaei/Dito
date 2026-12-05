@@ -207,6 +207,7 @@ export async function confirmLiveRefund(
   const chain = chainFor(env, bounty.rewardNetwork);
   const networkName = chain.mode === "hedera" ? "Hedera" : "Sepolia";
   if (chain.mode === "memory" || !chain.ready || !chain.escrowAddress) return { ok: false, reason: `${networkName} escrow is not configured.` };
+  if (bounty.status === "refunded" && bounty.refundTx?.toLowerCase() === txHash.toLowerCase()) return { ok: true };
   if (bounty.status !== "funded") return { ok: false, reason: "This bounty cannot be refunded." };
   const receipt = await liveReceipt(chain, txHash);
   if (!receipt) return { ok: false, reason: `That transaction is not on ${networkName} yet.` };

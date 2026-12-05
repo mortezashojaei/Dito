@@ -5,6 +5,11 @@ import { compressGzip, textToBytes, verifyCompression } from "./index";
 const payload = textToBytes("Dito ".repeat(400));
 
 describe("verifyCompression", () => {
+  it("produces identical gzip bytes across retries with zero timestamp metadata", async () => {
+    const first = await compressGzip(payload);
+    expect(await compressGzip(payload)).toEqual(first);
+    expect(first.slice(4, 8)).toEqual(new Uint8Array(4));
+  });
   it("accepts gzip under the target that restores the original bytes", async () => {
     const artifact = await compressGzip(payload);
     expect(artifact.byteLength).toBeLessThan(payload.byteLength);

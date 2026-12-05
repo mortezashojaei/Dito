@@ -23,8 +23,9 @@ export async function fundWithWallet(input: {
   return send(ethereum, { from, to: input.escrow, data, value: toHex(rewardWei(input.rewardAmount)) });
 }
 
-export async function refundWithWallet(input: { escrow: Hex; bountyId: string; network: RewardNetwork }): Promise<Hex> {
+export async function refundWithWallet(input: { escrow: Hex; bountyId: string; network: RewardNetwork; requester: string }): Promise<Hex> {
   const { ethereum, from } = await connect(input.network);
+  if (from.toLowerCase() !== input.requester.toLowerCase()) throw new Error("Switch to the wallet that funded this bounty.");
   const data = encodeFunctionData({
     abi: escrowAbi,
     functionName: "refund",
@@ -58,7 +59,10 @@ async function connect(network: RewardNetwork): Promise<{ ethereum: EthereumProv
   const from = accounts[0];
   if (!from) throw new Error(`Connect a wallet that can use ${label}.`);
   await ensureNetwork(ethereum, network);
-  return { ethereum, from: from as Hex };
+  const current = await ethereum.request({ method: "eth_accounts" }) as string[];
+  if (!current[0]) throw new Error("Connect your wallet again.");
+  window.dispatchEvent(new Event("dito-wallet-change"));
+  return { ethereum, from: current[0] as Hex };
 }
 
 async function ensureNetwork(ethereum: EthereumProvider, network: RewardNetwork): Promise<void> {

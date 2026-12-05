@@ -1867,3 +1867,9 @@ select:focus-visible {
   .ledger-reward .unit { display: inline; }
   .ledger-reward time { display: inline; margin: 0 0 0 auto; }
 }
+
+.wallet-status { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 12px; }
+.wallet-status small { display: block; color: var(--muted); }
+.wallet-status .form-error { max-width: 260px; }
+.owner-controls { border: 1px solid var(--line); padding: 20px; border-radius: 12px; display: grid; gap: 12px; }
+@media (max-width: 640px) { .header-inner { flex-wrap: wrap; } .wallet-status { align-items: flex-start; } }

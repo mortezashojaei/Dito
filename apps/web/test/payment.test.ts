@@ -123,3 +123,29 @@ describe("verified payment before publication", () => {
     expect((await confirm(session, token, txHash, hederaEnv)).status).toBe(201);
   });
 });
+
+
+describe("refund confirmation recovery", () => {
+  it("waits for receipts, handles reverts, and confirms a successful refund idempotently", async () => {
+    const { session, token } = await prepare();
+    rpc.receipt.mockResolvedValue(receipt(session));
+    expect((await confirm(session, token)).status).toBe(201);
+    const refundHash = `0x${"34".repeat(32)}` as Hex;
+    const refund = () => app.request(`https://dito.test/api/bounties/${session.id}/refund`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ txHash: refundHash }),
+    }, liveEnv);
+    rpc.receipt.mockRejectedValue(new TransactionReceiptNotFoundError({ hash: refundHash }));
+    expect((await refund()).status).toBe(425);
+    rpc.receipt.mockResolvedValue({ status: "reverted", logs: [] });
+    expect((await refund()).status).toBe(422);
+    rpc.receipt.mockResolvedValue({ status: "success", logs: [{
+      address: session.escrowAddress,
+      topics: encodeEventTopics({ abi: escrowAbi, eventName: "Refunded", args: { bountyId: bountyKey(session.id), requester } }),
+      data: encodeAbiParameters([{ type: "uint256" }], [rewardWei(session.rewardAmount)]),
+    }] });
+    expect((await refund()).status).toBe(200);
+    expect((await refund()).status).toBe(200);
+    const events = await testEnv.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE bounty_id = ? AND kind = 'refunded'").bind(session.id).first<{ n: number }>();
+    expect(events?.n).toBe(1);
+  });
+});

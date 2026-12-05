@@ -9,11 +9,13 @@ import { NextStep } from "../components/NextStep";
 import { Timeline } from "../components/Timeline";
 import { readOwnerToken } from "../owner-token";
 import { formatBytes, formatDeadline, timeLeft } from "../format";
+import { useWallet } from "../wallet-session";
 import { usePageTitle } from "../use-page-title";
 
 const shownEvents = 5;
 
 export function BountyDetail() {
+  const wallet = useWallet();
   const { id = "" } = useParams();
   const [bounty, setBounty] = useState<BountyDetail | null>(null);
   const [config, setConfig] = useState<ChainConfig | null>(null);
@@ -98,7 +100,9 @@ export function BountyDetail() {
   }
 
   const network = rewardNetworkInfo[bounty.rewardNetwork];
-  const mine = Boolean(readOwnerToken(bounty.id));
+  const mine = config?.mode === "memory" && bounty.rewardNetwork === "sepolia"
+    ? Boolean(readOwnerToken(bounty.id))
+    : Boolean(wallet.address && wallet.address.toLowerCase() === bounty.requesterAddress?.toLowerCase());
   const started = bounty.attempts.length > 0;
   const submitted = bounty.attempts.some((item) => item.submissions.length > 0);
   const accepted = bounty.attempts.some((item) => item.submissions.some((submission) => submission.verdict === "accepted"));
@@ -249,7 +253,7 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
         ) : last ? (
           <span className="verdict rejected">
             <Icon name="no" />
-            {formatBytes(last.sizeBytes)} B
+            {bounty.verifier === "compression" && last.sizeBytes > (bounty.task?.targetBytes ?? Infinity) ? "Target not reached · " : ""}{formatBytes(last.sizeBytes)} B
           </span>
         ) : null}
       </div>

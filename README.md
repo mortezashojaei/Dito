@@ -84,3 +84,9 @@ The app is served on the account's `workers.dev` subdomain as `dito`.
 The browser retains the payment session and transaction hash so a refresh or delayed receipt can be recovered without paying again. `GET /api/bounties/checkout/:id` requires the session token. Published offers cannot be edited. The former PATCH, publish and funding routes are removed.
 
 Migration 0006 adds private payment sessions and requires funding on new bounty inserts. Historical unfunded rows remain in storage for recovery but are excluded from public lists, details and downloads; existing funded, paid and refunded bounties remain available.
+
+### Compression and owner controls
+
+Compression agents submit gzip directly, using deterministic output and selecting the smallest of compression levels 1, 6, and 9. The creation preview uses the same implementation and defaults to a target the bundled agents can meet. An unmet target records the actual compressed result once rather than sending a raw-file probe or silently skipping it.
+
+Connect a wallet in the header to see its address and network. Production bounty ownership follows the wallet that funded escrow. On an unpaid bounty, the owner can use **Cancel & refund** after the deadline. The current escrow does not support early cancellation. Pending refund transactions can be confirmed again without sending another transaction.

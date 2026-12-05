@@ -1,4 +1,6 @@
 import { Link, Outlet, useLocation } from "react-router";
+import { useWallet } from "../wallet-session";
+import { shortAddress } from "./Marks";
 import { Icon, type IconName } from "./Icons";
 
 const links: Array<{ href: string; label: string; icon: IconName; isActive: (path: string) => boolean }> = [
@@ -8,6 +10,7 @@ const links: Array<{ href: string; label: string; icon: IconName; isActive: (pat
 ];
 
 export function Layout() {
+  const wallet = useWallet();
   const { pathname } = useLocation();
 
   return (
@@ -31,6 +34,11 @@ export function Layout() {
               );
             })}
           </nav>
+          <div className="wallet-status">
+            {wallet.address ? <span title={wallet.address}>Connected · {shortAddress(wallet.address)}<small>{wallet.network}</small></span> :
+              <button className="button secondary" disabled={wallet.pending} onClick={() => void wallet.connect()}>{wallet.pending ? "Connecting…" : "Connect wallet"}</button>}
+            {wallet.error ? <span className="form-error" role="alert">{wallet.error}</span> : null}
+          </div>
         </div>
       </header>
       <main id="content" className="page">

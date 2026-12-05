@@ -228,7 +228,7 @@ async function refundOnChain(c: AppContext, bounty: Bounty, json: unknown): Prom
   const parsed = txSchema.safeParse(json);
   if (!parsed.success) return c.json({ error: "Enter the refund transaction hash." }, 400);
   const result = await confirmLiveRefund(c.env, bounty, parsed.data.txHash as `0x${string}`);
-  if (!result.ok) return c.json({ error: result.reason }, 400);
+  if (!result.ok) return c.json({ error: result.reason }, result.reason.includes("not on") ? 425 : result.reason === "The refund transaction failed." ? 422 : 400);
   return null;
 }
 

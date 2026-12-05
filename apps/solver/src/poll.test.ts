@@ -1,6 +1,6 @@
 import { submissionKey } from "@dito/chain";
 import type { BountyDetail, Submission } from "@dito/model";
-import { encodeBase64, textToBytes } from "@dito/verifier";
+import { decodeBase64, textToBytes, verifyCompression } from "@dito/verifier";
 import { describe, expect, it } from "vitest";
 import { pollOnce, type SolverApi } from "./poll";
 
@@ -52,11 +52,12 @@ function fake(targetBytes: number) {
     async submit(_bountyId, _attemptId, artifactBase64) {
       submitted.push(artifactBase64);
       const bytes = Uint8Array.from(atob(artifactBase64), (char) => char.charCodeAt(0));
+      const verdict = await verifyCompression(file, bytes, targetBytes);
       const submission: Submission = {
         id: `sub-${submitted.length}`,
         sizeBytes: bytes.byteLength,
-        verdict: submitted.length === 1 ? "rejected" : "accepted",
-        reason: submitted.length === 1 ? "The file is not gzip data Dito can decompress." : null,
+        verdict: verdict.ok ? "accepted" : "rejected",
+        reason: verdict.ok ? null : verdict.reason,
         artifactHash: submissionKey(bytes),
         createdAt: new Date().toISOString(),
       };
@@ -68,33 +69,22 @@ function fake(targetBytes: number) {
 }
 
 describe("pollOnce", () => {
-  it("submits the original file, then gzip when it fits", async () => {
+  it("submits only gzip and succeeds with a one-submission budget", async () => {
     const { api, submitted } = fake(200);
-    const notes = await pollOnce(api);
-    expect(notes).toEqual(["bounty-1 submitted gzip"]);
-    expect(submitted).toHaveLength(2);
-    expect(submitted[0]).toBe(encodeBase64(textToBytes(text)));
-    const again = await pollOnce(api);
-    expect(again).toEqual([]);
-    expect(submitted).toHaveLength(2);
+    await pollOnce(api, { maxSubmissions: 1 });
+    expect(submitted).toHaveLength(1);
+    expect(await verifyCompression(file, decodeBase64(submitted[0]!)!, 200)).toMatchObject({ ok: true });
+    expect(await pollOnce(api, { maxSubmissions: 1 })).toEqual([]);
+    expect(submitted).toHaveLength(1);
   });
 
-  it("stops after the rejected probe when gzip cannot fit the target", async () => {
+  it("records the actual compressed result when the target cannot be reached, without repeating it", async () => {
     const { api, submitted } = fake(1);
     const notes = await pollOnce(api);
-    expect(notes[0]).toContain("stays open");
+    expect(notes[0]).toContain("target not reached");
     expect(submitted).toHaveLength(1);
-    await pollOnce(api);
-    expect(submitted).toHaveLength(1);
-  });
-
-  it("stops at the hosted submission limit and stays there", async () => {
-    const { api, submitted } = fake(200);
-    const notes = await pollOnce(api, { maxSubmissions: 1 });
-    expect(notes).toEqual(["bounty-1 reached the submission limit"]);
-    expect(submitted).toHaveLength(1);
-    const again = await pollOnce(api, { maxSubmissions: 1 });
-    expect(again).toEqual([]);
+    expect(decodeBase64(submitted[0]!)!.slice(0, 2)).toEqual(new Uint8Array([0x1f, 0x8b]));
+    expect(await pollOnce(api)).toEqual([]);
     expect(submitted).toHaveLength(1);
   });
 });

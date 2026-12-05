@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { ApiError, confirmRefund, refundLocally, type ChainConfig } from "../api";
 import { readOwnerToken } from "../owner-token";
-import { formatBytes } from "../format";
+import { useWallet } from "../wallet-session";
+import { formatBytes, formatDeadline } from "../format";
 import { refundWithWallet, walletError } from "../wallet";
 import { Icon, type IconName } from "./Icons";
 
@@ -19,6 +20,7 @@ type Step = {
 /** One card that says what happens next, and holds the single action for it. */
 export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | null; onChange: (bounty: BountyDetail) => void }) {
   const { bounty, config } = props;
+  const wallet = useWallet();
   const token = readOwnerToken(bounty.id);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -26,6 +28,13 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
   const reward = `${bounty.rewardAmount} ${unit}`;
   const settlement = bounty.rewardNetwork === "hedera-testnet" ? config?.hedera : config;
 
+  const local = config?.mode === "memory" && bounty.rewardNetwork !== "hedera-testnet";
+  const owner = local ? Boolean(token) : Boolean(wallet.address && wallet.address.toLowerCase() === bounty.requesterAddress?.toLowerCase());
+  const late = Date.parse(bounty.deadline) <= Date.now();
+  const refundKey = `dito.refund.${bounty.id}`;
+  const [refundHash, setRefundHash] = useState<string | null>(() => {
+    try { return localStorage.getItem(refundKey); } catch { return null; }
+  });
   const step = describe();
   if (!step) return null;
 
@@ -42,6 +51,7 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
   }
 
   return (
+    <>
     <section className={`next is-${step.tone}`} aria-live="polite">
       <span className="next-icon">
         <Icon name={step.icon} />
@@ -73,6 +83,18 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
         ) : null}
       </div>
     </section>
+    {bounty.status === "funded" ? <section className="owner-controls" aria-label="Manage bounty">
+      <strong>{owner ? "Your bounty" : "Owner controls"}</strong>
+      <p>{late ? "The owner can cancel this unpaid bounty and reclaim the reward." : `The escrow locks the reward until ${formatDeadline(bounty.deadline)}. Cancellation and refund become available then if no solver has been paid.`}</p>
+      {owner ? <>
+        <button className="button secondary" disabled={pending || !late || !settlement?.escrowAddress} onClick={() => void run(refund)}>
+          {pending ? "Confirming refund…" : refundHash ? "Check refund" : "Cancel & refund"}
+        </button>
+        {refundHash ? <p className="muted" style={{ overflowWrap: "anywhere" }}>Refund sent: {refundHash}. Checking confirmation does not send another transaction.</p> : null}
+      </> : !wallet.address && !local ? <button className="button secondary" disabled={wallet.pending} onClick={() => void wallet.connect()}>Connect owner wallet</button> :
+        <p className="muted">{local ? "Use the browser that created this local bounty." : "Connect the wallet that funded this bounty to manage it."}</p>}
+    </section> : null}
+    </>
   );
 
   function describe(): Step | null {
@@ -88,8 +110,7 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
             tone: "act",
             icon: "refund",
             title: "Deadline passed",
-            line: "Nobody was paid. Take the reward back.",
-            action: { label: "Refund", busy: "Refunding…", run: refund, secondary: true },
+            line: "The owner can reclaim the unpaid reward below.",
           };
         }
         const racing = bounty.attempts.length;
@@ -126,8 +147,29 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
       props.onChange(await refundLocally(bounty.id, token));
       return;
     }
-    const txHash = await refundWithWallet({ escrow: settlement.escrowAddress, bountyId: bounty.id, network: bounty.rewardNetwork });
-    props.onChange(await confirmRefund(bounty.id, txHash));
+    if (!owner || !bounty.requesterAddress) throw new Error("Connect the wallet that funded this bounty.");
+    let txHash = refundHash;
+    if (!txHash) {
+      // Check that recovery can be saved before asking the wallet to transact.
+      localStorage.setItem(refundKey, "");
+      txHash = await refundWithWallet({ escrow: settlement.escrowAddress, bountyId: bounty.id, network: bounty.rewardNetwork, requester: bounty.requesterAddress });
+      setRefundHash(txHash);
+      localStorage.setItem(refundKey, txHash);
+    }
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        props.onChange(await confirmRefund(bounty.id, txHash));
+        localStorage.removeItem(refundKey);
+        setRefundHash(null);
+        return;
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 422) {
+          localStorage.removeItem(refundKey); setRefundHash(null);
+        }
+        if (!(caught instanceof ApiError) || caught.status !== 425 || attempt === 19) throw caught;
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+      }
+    }
   }
 }
 

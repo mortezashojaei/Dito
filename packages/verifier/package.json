@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "fflate": "0.8.3",
     "viem": "^2.45.0"
   },
   "devDependencies": {

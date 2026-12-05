@@ -1,3 +1,5 @@
+import { gzipSync } from "fflate";
+
 export class ExpandedTooFar extends Error {}
 
 export function textToBytes(text: string): Uint8Array {
@@ -23,8 +25,14 @@ export function decodeBase64(value: string): Uint8Array | null {
 }
 
 export async function compressGzip(payload: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([asBuffer(payload)]).stream().pipeThrough(new CompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  // Fixed metadata and the same implementation in browser and worker make
+  // previews, submission deduplication, and size targets reproducible.
+  let best = gzipSync(payload, { level: 1, mtime: 0 });
+  for (const level of [6, 9] as const) {
+    const candidate = gzipSync(payload, { level, mtime: 0 });
+    if (candidate.byteLength < best.byteLength) best = candidate;
+  }
+  return best;
 }
 
 export async function verifyCompression(

@@ -60,7 +60,7 @@ describe("paid compression bounty", () => {
 
     const copied = await submit(bounty.id, rivalAttempt, rival, encodeBase64(textToBytes(text)));
     expect(copied.verdict).toBe("rejected");
-    expect(copied.reason).toContain("copy");
+    expect(copied.reason).toContain("not gzip");
 
     const { compressGzip } = await import("@dito/verifier");
     const gzip = encodeBase64(await compressGzip(textToBytes(text)));
@@ -142,6 +142,12 @@ describe("paid compression bounty", () => {
     await testEnv.DB.prepare("UPDATE memory_escrow SET deadline = ? WHERE bounty_key = ?")
       .bind(Math.floor(Date.now() / 1000) - 60, bountyKey(bounty.id))
       .run();
+
+    const unauthorized = await app.request(
+      `https://dito.test/api/bounties/${bounty.id}/refund`,
+      { method: "POST", body: "{}", headers: { authorization: "Bearer another-browser", "content-type": "application/json" } }, testEnv,
+    );
+    expect(unauthorized.status).toBe(403);
 
     const refunded = await app.request(
       `https://dito.test/api/bounties/${bounty.id}/refund`,
