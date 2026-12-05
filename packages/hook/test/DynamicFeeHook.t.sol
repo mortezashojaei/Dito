@@ -41,6 +41,11 @@ contract DynamicFeeHookTest {
         PoolKey memory key = PoolKey(address(1), address(2), 500, 60, address(0));
         SwapParams memory params = SwapParams(true, -100, 0);
 
+        // Warm both accounts and their storage explicitly. Constructor access
+        // warmth differs between Foundry versions and must not bias this comparison.
+        baseline.beforeSwap(address(this), key, params, "");
+        optimized.beforeSwap(address(this), key, params, "");
+
         uint256 baselineStart = gasleft();
         baseline.beforeSwap(address(this), key, params, "");
         uint256 baselineGas = baselineStart - gasleft();
@@ -51,7 +56,7 @@ contract DynamicFeeHookTest {
 
         emit GasMeasured("baseline", baselineGas);
         emit GasMeasured("optimized", optimizedGas);
-        // Slots are warm after construction. Measured here: baseline 2189, optimized 2119.
+        // Compare equivalent warm calls, including their ABI encoding overhead.
         require(optimizedGas < baselineGas, "optimized hook did not use less gas");
     }
 }
