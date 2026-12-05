@@ -24,6 +24,12 @@ function draft(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(async () => {
+  await testEnv.DB.exec("DROP TABLE IF EXISTS events");
+  await testEnv.DB.exec("DROP TABLE IF EXISTS submissions");
+  await testEnv.DB.exec("DROP TABLE IF EXISTS attempts");
+  await testEnv.DB.exec("DROP TABLE IF EXISTS agents");
+  await testEnv.DB.exec("DROP TABLE IF EXISTS chain_receipts");
+  await testEnv.DB.exec("DROP TABLE IF EXISTS memory_escrow");
   await testEnv.DB.exec("DROP TABLE IF EXISTS bounties");
   await testEnv.DB.exec("DROP TABLE IF EXISTS d1_migrations");
   await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);

@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "dito-solver",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-12-04",
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "vars": {
+    "API_URL": "https://dito.mshojaei179.workers.dev"
+  }
+}

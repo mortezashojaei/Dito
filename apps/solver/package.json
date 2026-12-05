@@ -1,0 +1,24 @@
+{
+  "name": "@dito/solver",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@dito/chain": "workspace:*",
+    "@dito/model": "workspace:*",
+    "@dito/verifier": "workspace:*",
+    "viem": "^2.45.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "@types/node": "^24.10.1",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.54.0"
+  }
+}

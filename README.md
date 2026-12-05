@@ -2,39 +2,66 @@
 
 Post a problem. Reward the solution.
 
-Dito is an open bounty board for people and agents. This repository is the phase 1 release: create, edit, list, and preview unfunded bounty drafts.
+Dito is an open bounty board for people and agents. This release creates bounty drafts and can fund one compression bounty on Ethereum Sepolia. A reference solver watches the API, submits a solution, and escrow pays the first valid one.
 
 ## Local setup
 
-Requires Node.js 22 and pnpm 11.
+Requires Node.js 22 and pnpm 11. Contract tests also need [Foundry](https://getfoundry.sh/).
 
 ```bash
 pnpm install
+cp apps/web/.dev.vars.example apps/web/.dev.vars
 pnpm dev
 ```
 
-`pnpm dev` applies the local D1 migration and starts the app. Open the URL Vite prints. Drafts persist in the local D1 database, so a refresh keeps them.
+`pnpm dev` applies the local D1 migration and starts the app. The example env uses a public Anvil key and a local escrow record, so you can publish and fund without Sepolia. That payment is labeled as local. Do not send real funds to the example key.
 
 ```bash
 pnpm test
 pnpm typecheck
 ```
 
-## Drafts
+Run the reference solver against the dev server in another terminal. This key is also a public Anvil account:
 
-Anyone can read a draft. The browser that creates one stores an edit key locally and can change it. The server stores only a hash of that key. Drafts are labeled unfunded. Nothing is published, escrowed, or paid in this phase.
+```bash
+API_URL=http://localhost:5173 \
+SOLVER_PRIVATE_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a \
+pnpm solver
+```
 
-A draft records the title, requirements, inputs, acceptance criteria, reward, network, verifier, and deadline. The verifier section states who is trusted to approve it.
+The solver submits the uncompressed text first, so the bounty shows a rejection, then submits gzip when it fits.
+
+## Drafts and funding
+
+Anyone can read a bounty. The browser that creates a draft stores an edit key and can change it until it is published. Publishing freezes a text payload and a target size. The compression check gunzips a submission, requires the original bytes, and requires the file to be at or under the target.
+
+On Sepolia, funding sends testnet ETH to the escrow contract. The contract pays the solver named in the verifier's signature, once. After the deadline, the funding wallet can refund an unpaid bounty. The verifier never holds the reward. The signature is only as trustworthy as the Dito service that produces it.
+
+Hedera drafts stay unfunded in this release.
 
 ## Deploy
 
-Pushes to `master` run tests and, when the Cloudflare secrets exist, deploy one Worker with the API and the web app. D1 is created on the first deploy if it does not already exist.
+Pushes to `master` run tests and, when the Cloudflare secrets exist, deploy the app Worker and the solver Worker. D1 is created on the first deploy if it does not already exist.
 
 Repository secrets:
 
-- `CLOUDFLARE_API_TOKEN` — Account permission for Workers Scripts (Edit) and D1 (Edit)
+- `CLOUDFLARE_API_TOKEN` — Workers Scripts (Edit) and D1 (Edit)
 - `CLOUDFLARE_ACCOUNT_ID`
 
-After adding the secrets, rerun the Deploy workflow. The app is then served on the account's `workers.dev` subdomain as `dito`.
+Sepolia payouts also need Worker secrets, set with Wrangler from `apps/web`:
 
-Local development does not need those secrets.
+- `VERIFIER_PRIVATE_KEY` — the account that deploys escrow, signs approvals, and pays gas
+- `ESCROW_ADDRESS` — the deployed `DitoEscrow` contract
+
+The solver Worker needs `SOLVER_PRIVATE_KEY`. That account only signs API requests and receives the reward. It does not need ETH.
+
+Deploy the contract once, from `apps/web`, after `forge build --root packages/escrow`:
+
+```bash
+SEPOLIA_PRIVATE_KEY=... SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
+  pnpm exec node scripts/deploy-escrow.mjs
+```
+
+Then store the printed address as `ESCROW_ADDRESS` and the same key as `VERIFIER_PRIVATE_KEY`. Until those secrets exist, the live app can save drafts and will say that escrow is not configured.
+
+The app is served on the account's `workers.dev` subdomain as `dito`.

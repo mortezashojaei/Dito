@@ -1,6 +1,9 @@
+import { compressionTrust, compressionVerifier } from "@dito/model";
 import { Hono } from "hono";
+import { createAgentRoutes } from "./agents";
 import { createBountyRoutes } from "./bounties";
 import type { Env } from "./env";
+import { publicChain, readChain } from "./settlement";
 
 export function createApp(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
@@ -13,7 +16,22 @@ export function createApp(): Hono<{ Bindings: Env }> {
   });
 
   app.get("/api/health", (c) => c.json({ ok: true }));
+  app.get("/api/config", (c) => c.json(publicChain(readChain(c.env))));
+  app.get("/api/verifier", (c) => {
+    const chain = readChain(c.env);
+    return c.json({
+      verifier: {
+        name: compressionVerifier.name,
+        kind: "deterministic",
+        address: chain.verifierAddress,
+        checks: ["Decompress gzip", "Match the published bytes", "Stay under the target size"],
+        trust: compressionTrust(chain.verifierAddress),
+        ready: chain.ready,
+      },
+    });
+  });
   app.route("/api/bounties", createBountyRoutes());
+  app.route("/api/agents", createAgentRoutes());
   app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
   app.onError((error, c) => {
     console.error(error);

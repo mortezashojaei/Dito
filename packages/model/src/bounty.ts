@@ -5,7 +5,8 @@ export const verifierKinds = ["deterministic", "agent", "human", "onchain"] as c
 
 export type RewardNetwork = (typeof rewardNetworks)[number];
 export type VerifierKind = (typeof verifierKinds)[number];
-export type BountyStatus = "draft";
+export const bountyStatuses = ["draft", "published", "funded", "paid", "refunded"] as const;
+export type BountyStatus = (typeof bountyStatuses)[number];
 
 export const rewardNetworkInfo: Record<RewardNetwork, { name: string; unit: string }> = {
   sepolia: { name: "Ethereum Sepolia", unit: "testnet ETH" },
@@ -104,14 +105,75 @@ export const bountyDraftInputSchema = z
 
 export type BountyDraftInput = z.infer<typeof bountyDraftInputSchema>;
 
+export const compressionPublishSchema = z
+  .object({
+    text: z
+      .string()
+      .min(1, "Add the text to compress")
+      .max(20_000, "Keep the text under 20000 characters")
+      .refine((value) => value.trim().length > 0, "Add the text to compress"),
+    targetBytes: z
+      .number({ invalid_type_error: "Enter a target size in bytes" })
+      .int("Enter a whole number of bytes")
+      .positive("Enter a target size above zero")
+      .max(1_000_000, "Keep the target under 1000000 bytes"),
+  })
+  .superRefine((value, ctx) => {
+    if (new TextEncoder().encode(value.text).byteLength > 32_000) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["text"],
+        message: "Keep the text under 32000 bytes",
+      });
+    }
+  });
+
+export type CompressionPublishInput = z.infer<typeof compressionPublishSchema>;
+
 export type VerifierConfig = BountyDraftInput["verifier"];
+
+export type CompressionTask = {
+  text: string | null;
+  byteLength: number;
+  targetBytes: number;
+};
 
 export type Bounty = BountyDraftInput & {
   id: string;
   status: BountyStatus;
   createdAt: string;
   updatedAt: string;
+  compression: CompressionTask | null;
+  verifierAddress: string | null;
+  requesterAddress: string | null;
+  fundTx: string | null;
+  claimTx: string | null;
+  refundTx: string | null;
 };
+
+export const bountyStatusInfo: Record<BountyStatus, { label: string; note: string }> = {
+  draft: { label: "Unfunded draft", note: "Nothing has been published or paid." },
+  published: { label: "Published", note: "The compression check is fixed. The reward is not in escrow yet." },
+  funded: { label: "Funded", note: "The reward is in escrow. The first valid solution is paid." },
+  paid: { label: "Reward paid", note: "One solver was paid. The escrow will not pay again." },
+  refunded: {
+    label: "Refunded",
+    note: "The deadline passed before a solution was paid, and the reward went back to the requester.",
+  },
+};
+
+export const compressionVerifier = {
+  name: "Compression check",
+  details:
+    "Gunzip the submission. The bytes must match the published text exactly, and the gzip file must be at or under the target size.",
+};
+
+export function compressionTrust(address: string | null): string {
+  if (!address) {
+    return "A coded gzip check is meant to decide this bounty. No signing key is configured, so it cannot approve a payout yet.";
+  }
+  return `The gzip check signs approvals as ${address}. Escrow pays the solver named in that signature and will not pay twice. The signer does not hold the reward. This check is only as trustworthy as the Dito service running it.`;
+}
 
 export function fieldErrors(error: z.ZodError): Record<string, string> {
   const fields: Record<string, string> = {};

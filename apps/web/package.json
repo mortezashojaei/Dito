@@ -10,12 +10,16 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json"
   },
   "dependencies": {
+    "@dito/chain": "workspace:*",
     "@dito/model": "workspace:*",
+    "@dito/verifier": "workspace:*",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
     "hono": "^4.10.7",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
-    "react-router": "^7.10.1"
+    "react-router": "^7.10.1",
+    "viem": "^2.45.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.17.1",

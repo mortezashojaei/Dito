@@ -40,6 +40,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(props.mode === "create");
   const [saving, setSaving] = useState(false);
+  const [locked, setLocked] = useState(false);
   usePageTitle(props.mode === "create" ? "New bounty · Dito" : "Edit bounty · Dito");
 
   useEffect(() => {
@@ -49,6 +50,10 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
     fetchBounty(id)
       .then((bounty) => {
         if (cancelled) return;
+        if (bounty.status !== "draft") {
+          setLocked(true);
+          return;
+        }
         setState(bountyToForm(bounty));
         setCanEdit(Boolean(readEditToken(id)));
       })
@@ -110,6 +115,18 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
 
   if (loading) return <p className="muted">Loading draft…</p>;
 
+  if (locked) {
+    return (
+      <section className="empty-panel">
+        <h1>This bounty is fixed</h1>
+        <p className="muted">Published bounties stay as they were funded.</p>
+        <Link className="button" to={`/bounties/${id}`}>
+          View bounty
+        </Link>
+      </section>
+    );
+  }
+
   if (loadError) {
     return (
       <section className="error-state" role="alert">
@@ -141,7 +158,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
       <div className="sheet-head">
         <p className="eyebrow">Unfunded draft</p>
         <h1>{props.mode === "create" ? "New bounty" : "Edit bounty"}</h1>
-        <p className="lede">Describe the problem, the reward, and who checks the solution. Nothing is collected yet.</p>
+        <p className="lede">Describe the problem, the reward, and who checks the solution. Saving does not collect the reward. A Sepolia draft with a deterministic verifier can be published and funded from its page.</p>
       </div>
       {formError ? (
         <p className="form-error" role="alert">

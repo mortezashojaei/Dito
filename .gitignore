@@ -6,3 +6,5 @@ dist
 coverage
 *.log
 .DS_Store
+packages/escrow/out
+packages/escrow/cache

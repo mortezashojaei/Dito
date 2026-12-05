@@ -372,6 +372,55 @@ button, input, textarea, select { font: inherit; color: inherit; }
   box-shadow: 0 0 0 4px var(--lime);
 }
 
+.timeline .is-done { color: var(--ink); }
+
+.timeline .is-done .timeline-marker {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.eyebrow.is-paid { color: var(--accent); }
+
+.directory {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+
+.directory > li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.85rem 0;
+}
+
+.directory > li + li { border-top: 1px solid var(--line); }
+
+.submissions, .checks {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.submissions li + li { margin-top: 0.7rem; }
+
+.verdict { font-weight: 750; }
+
+.verdict.accepted { color: var(--accent); }
+
+.verdict.rejected { color: var(--danger); }
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.journey .form-error { margin: 0; }
+
+.journey .stack { gap: 0.85rem; }
+
 .sheet-body {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.9fr);

@@ -1,4 +1,4 @@
-import { rewardNetworkInfo, type Bounty } from "@dito/model";
+import { bountyStatusInfo, rewardNetworkInfo, type Bounty } from "@dito/model";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, listBounties } from "../api";
@@ -32,15 +32,14 @@ export function BountyList() {
     setAttempt((value) => value + 1);
   }
 
-  const countLabel =
-    bounties === null ? "Loading drafts" : bounties.length === 1 ? "1 unfunded draft" : `${bounties.length} unfunded drafts`;
+  const countLabel = bounties === null ? "Loading bounties" : bounties.length === 1 ? "1 bounty" : `${bounties.length} bounties`;
 
   return (
     <section className="stack">
       <div className="page-head">
         <div className="stack" style={{ gap: "0.3rem" }}>
           <h1>Bounties</h1>
-          <p className="lede">{countLabel}. Anyone can read a draft. Funding comes later.</p>
+          <p className="lede">{countLabel}. Save a draft, then publish and fund a compression bounty.</p>
         </div>
         <Link className="button" to="/bounties/new">
           New bounty
@@ -76,6 +75,8 @@ export function BountyList() {
               <Link className="bounty-link" to={`/bounties/${bounty.id}`}>
                 <strong>{bounty.title}</strong>
                 <span className="meta muted">
+                  {bountyStatusInfo[bounty.status].label}
+                  {" · "}
                   <time dateTime={bounty.deadline}>{formatDeadline(bounty.deadline)}</time>
                   {" · "}
                   {rewardNetworkInfo[bounty.rewardNetwork].name}
