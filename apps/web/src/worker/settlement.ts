@@ -172,7 +172,10 @@ export async function confirmLiveFunding(
   const funded = fundingEvent(receipt, chain.escrowAddress);
   if (!funded) return { ok: false, reason: "The transaction does not fund this bounty." };
   const expectedKey = bountyKey(bounty.id);
-  const amountMatches = funded.amount === rewardWei(bounty.rewardAmount);
+  // Hedera contract events use tinybars (8 decimals); JSON-RPC transaction
+  // values use weibars (18 decimals). Normalize the receipt, not the payment.
+  const rpcAmount = chain.mode === "hedera" ? funded.amount * 10_000_000_000n : funded.amount;
+  const amountMatches = rpcAmount === rewardWei(bounty.rewardAmount);
   const deadlineMatches = Number(funded.deadline) === deadlineSeconds(bounty.deadline);
   const verifierMatches = funded.verifier.toLowerCase() === bounty.verifierAddress.toLowerCase();
   const bountyMatches = funded.bountyId.toLowerCase() === expectedKey.toLowerCase();

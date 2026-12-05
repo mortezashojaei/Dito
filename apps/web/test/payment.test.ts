@@ -114,13 +114,23 @@ describe("verified payment before publication", () => {
     expect((await confirm(session, token)).status).toBe(201);
   });
 
-  it("verifies Hedera payments through the same publication flow", async () => {
+  it("verifies Hedera tinybar receipts and recovers publication without another payment", async () => {
     const hederaEnv = { ...liveEnv, HEDERA_PRIVATE_KEY: testEnv.VERIFIER_PRIVATE_KEY,
       HEDERA_ESCROW_ADDRESS: testEnv.ESCROW_ADDRESS };
     const { session, token } = await prepare(hederaEnv, "hedera-testnet");
     expect(session.mode).toBe("hedera");
-    rpc.receipt.mockResolvedValue(receipt(session));
+    // Hedera contracts emit tinybars (8 decimals), not RPC weibars (18).
+    rpc.receipt.mockResolvedValue(receipt(session, { amount: 5_000_000n }));
+    // A mismatched amount must still be rejected, including a weibar-valued log.
+    for (const amount of [4_999_999n, 5_000_001n, rewardWei(session.rewardAmount)]) {
+      rpc.receipt.mockResolvedValue(receipt(session, { amount }));
+      expect((await confirm(session, token, txHash, hederaEnv)).status).toBe(400);
+      expect(await count()).toBe(0);
+    }
+    rpc.receipt.mockResolvedValue(receipt(session, { amount: 5_000_000n }));
     expect((await confirm(session, token, txHash, hederaEnv)).status).toBe(201);
+    expect((await confirm(session, token, txHash, hederaEnv)).status).toBe(200);
+    expect(await count()).toBe(1);
   });
 });
 
