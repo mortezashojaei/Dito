@@ -27,84 +27,22 @@ export function StatusMark(props: { status: BountyStatus }) {
   );
 }
 
-export type BarTick = { bytes: number; verdict: SubmissionVerdict; label: string };
+export type Figure = { label: string; bytes: number; tone?: "pass" };
 
-/**
- * The file drawn to scale. Solid is what may stay, hatched is what must go,
- * the ink tick is the target, lime ticks are gzip sizes or submissions.
- */
-export function SizeBar(props: {
-  byteLength: number;
-  targetBytes: number | null;
-  gzipBytes?: number | null;
-  ticks?: BarTick[];
-  scale?: boolean;
-  /** Zoom the bar to this many bytes; the file runs off the right edge. */
-  max?: number;
-}) {
-  const gzip = props.gzipBytes ?? null;
-  const target = props.targetBytes != null && props.targetBytes > 0 ? props.targetBytes : null;
-  const ticks = props.ticks ?? [];
-  const max = props.max ?? Math.max(props.byteLength, target ?? 0, gzip ?? 0, ...ticks.map((tick) => tick.bytes), 1);
-  const pct = (value: number) => Math.min((value / max) * 100, 100);
-  const clipped = props.byteLength > max;
-  const filePct = pct(props.byteLength);
-  const targetPct = target == null ? null : pct(target);
-  const keepPct = targetPct == null ? filePct : Math.min(filePct, targetPct);
-  const cutPct = Math.max(filePct - keepPct, 0);
-
+/** Label and value on one line. */
+export function Figures(props: { items: Figure[]; compact?: boolean }) {
   return (
-    <div className={props.scale ? "ruler-wrap has-scale" : "ruler-wrap"}>
-      <div className="ruler" aria-hidden="true">
-        <span className="ruler-file" style={{ width: `${filePct}%` }} />
-        <span className="ruler-keep" style={{ width: `${keepPct}%` }} />
-        {cutPct > 0 ? <span className="ruler-cut" style={{ left: `${keepPct}%`, width: `${cutPct}%` }} /> : null}
-        {targetPct != null ? <span className="ruler-target" style={{ left: `${targetPct}%` }} /> : null}
-        {gzip != null ? (
-          <span className={`ruler-gzip${target != null && gzip > target ? " is-over" : ""}`} style={{ left: `${pct(gzip)}%` }} />
-        ) : null}
-        {ticks.map((tick, index) => (
-          <span
-            key={`${tick.label}-${index}`}
-            className={`ruler-tick is-${tick.verdict}`}
-            style={{ left: `clamp(4px, ${pct(tick.bytes)}%, calc(100% - 4px))`, animationDelay: `${index * 90}ms` }}
-            title={`${tick.label}: ${formatBytes(tick.bytes)} B`}
-          />
-        ))}
-      </div>
-      {props.scale ? (
-        <div className="ruler-scale" aria-hidden="true">
-          {targetPct != null ? (
-            <span className="scale-target" style={{ left: `${targetPct}%` }}>
-              ≤ {formatBytes(target ?? 0)} B
-            </span>
-          ) : null}
-          {gzip != null ? (
-            <span className="scale-gzip" style={{ left: `${pct(gzip)}%` }}>
-              gzip {formatBytes(gzip)}
-            </span>
-          ) : null}
-          {clipped ? <span className="scale-file">file {formatBytes(props.byteLength)} B →</span> : null}
+    <dl className={props.compact ? "figures is-compact" : "figures"}>
+      {props.items.map((item) => (
+        <div key={item.label} className={item.tone ? `is-${item.tone}` : undefined}>
+          <dt>{item.label}</dt>
+          <dd>
+            {formatBytes(item.bytes)}
+            <span>B</span>
+          </dd>
         </div>
-      ) : null}
-    </div>
-  );
-}
-
-export function ByteLine(props: { fileName?: string; byteLength: number; targetBytes: number }) {
-  return (
-    <p className="byte-line">
-      {props.fileName ? (
-        <span className="file-name">
-          <Icon name="file" />
-          {props.fileName}
-        </span>
-      ) : null}
-      <span className="byte-nums">
-        {formatBytes(props.byteLength)} B<span aria-hidden="true"> → </span>
-        <span className="sr-only"> down to </span>≤ {formatBytes(props.targetBytes)} B
-      </span>
-    </p>
+      ))}
+    </dl>
   );
 }
 

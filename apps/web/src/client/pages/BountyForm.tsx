@@ -18,7 +18,7 @@ import { type DragEvent, type FormEvent, useEffect, useRef, useState } from "rea
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, createBounty, fetchBounty, fetchBountyFile, updateBounty } from "../api";
 import { Icon } from "../components/Icons";
-import { ByteLine, SizeBar, StatusMark } from "../components/Marks";
+import { Figures, StatusMark } from "../components/Marks";
 import { readEditToken, saveEditToken } from "../edit-token";
 import { deadlineToIso, formatBytes, toDateTimeLocalValue } from "../format";
 import { usePageTitle } from "../use-page-title";
@@ -101,7 +101,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
       .then((gzip) => {
         if (cancelled) return;
         setGzipSize(gzip.byteLength);
-        // A fresh file gets a target just under plain gzip, so the bar has something to show.
+        // A fresh file starts just under plain gzip.
         setState((current) => (current.targetBytes ? current : { ...current, targetBytes: String(Math.max(1, Math.floor(gzip.byteLength * 0.95))) }));
       })
       .catch(() => {
@@ -238,9 +238,6 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
   const target = Number(state.targetBytes);
   const targetBytes = Number.isInteger(target) && target > 0 ? target : null;
   const hasFile = state.byteLength > 0;
-  // When the file dwarfs its gzip, zoom the dial around gzip so the slider stays usable.
-  const zoom = gzipSize != null && state.byteLength > gzipSize * 2 ? Math.ceil(Math.max(gzipSize * 1.6, targetBytes ?? 0)) : null;
-  const sliderMax = Math.min(zoom ?? Infinity, Math.max(state.byteLength, gzipSize ?? 0, targetBytes ?? 0, 1));
   const unit = rewardNetworkInfo[state.rewardNetwork].unit;
   const presets = hasFile ? targetPresets(state.byteLength, gzipSize) : [];
   const difficulty = targetBytes != null && gzipSize != null ? (gzipSize <= targetBytes ? "easy" : "hard") : null;
@@ -370,18 +367,6 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
             </div>
             {hasFile ? (
               <>
-                <div className="dial-bar">
-                  <SizeBar byteLength={state.byteLength} targetBytes={targetBytes} gzipBytes={gzipSize} max={zoom ?? undefined} scale />
-                  <input
-                    className="dial-range"
-                    type="range"
-                    min={1}
-                    max={sliderMax}
-                    value={targetBytes ?? Math.min(gzipSize ?? state.byteLength, sliderMax)}
-                    aria-label="Target size"
-                    onChange={(event) => update("targetBytes", event.target.value)}
-                  />
-                </div>
                 <div className="chips">
                   {presets.map((preset) => (
                     <button
@@ -396,19 +381,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
                   ))}
                 </div>
                 <p id="target-readout" className={`readout-line${difficulty ? ` is-${difficulty}` : ""}`} aria-live="polite">
-                  {difficulty === "easy" ? (
-                    <>
-                      <Icon name="no" />
-                      Plain gzip already fits. Anyone wins instantly.
-                    </>
-                  ) : difficulty === "hard" ? (
-                    <>
-                      <Icon name="target" />
-                      Beats plain gzip by {formatBytes((gzipSize ?? 0) - (targetBytes ?? 0))} B
-                    </>
-                  ) : gzipSize != null ? (
-                    <>Plain gzip: {formatBytes(gzipSize)} B</>
-                  ) : null}
+                  <GzipNote byteLength={state.byteLength} gzipSize={gzipSize} targetBytes={targetBytes} />
                 </p>
               </>
             ) : null}
@@ -505,8 +478,17 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
           <strong className={state.title.trim() ? undefined : "is-empty"}>{state.title.trim() || "Untitled"}</strong>
           {hasFile && targetBytes ? (
             <>
-              <ByteLine fileName={state.fileName} byteLength={state.byteLength} targetBytes={targetBytes} />
-              <SizeBar byteLength={state.byteLength} targetBytes={targetBytes} />
+              <span className="file-name">
+                <Icon name="file" />
+                {state.fileName}
+              </span>
+              <Figures
+                compact
+                items={[
+                  { label: "File", bytes: state.byteLength },
+                  { label: "At most", bytes: targetBytes },
+                ]}
+              />
             </>
           ) : (
             <span className="preview-blank" aria-hidden="true" />
@@ -526,6 +508,25 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
         </p>
       </aside>
     </form>
+  );
+}
+
+function GzipNote(props: { byteLength: number; gzipSize: number | null; targetBytes: number | null }) {
+  const { byteLength, gzipSize, targetBytes } = props;
+  if (gzipSize == null) return null;
+  const fits = targetBytes != null && gzipSize <= targetBytes;
+  const under = targetBytes != null && gzipSize > targetBytes ? gzipSize - targetBytes : null;
+  return (
+    <>
+      <Figures
+        items={[
+          { label: "File", bytes: byteLength },
+          { label: "Gzip", bytes: gzipSize },
+        ]}
+      />
+      {fits ? <span className="gzip-note">Already fits. Plain gzip wins.</span> : null}
+      {under != null ? <span className="gzip-note">{formatBytes(under)} B under gzip.</span> : null}
+    </>
   );
 }
 

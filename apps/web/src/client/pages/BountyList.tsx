@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, listBounties } from "../api";
 import { Icon } from "../components/Icons";
-import { ByteLine, SizeBar, StatusMark } from "../components/Marks";
+import { Figures, StatusMark } from "../components/Marks";
 import { readEditToken } from "../edit-token";
 import { formatDay, timeLeft } from "../format";
 import { usePageTitle } from "../use-page-title";
@@ -135,8 +135,17 @@ export function BountyList() {
                     <strong>{bounty.title}</strong>
                     {bounty.task ? (
                       <>
-                        <ByteLine fileName={bounty.task.fileName} byteLength={bounty.task.byteLength} targetBytes={bounty.task.targetBytes} />
-                        <SizeBar byteLength={bounty.task.byteLength} targetBytes={bounty.task.targetBytes} />
+                        <span className="file-name">
+                          <Icon name="file" />
+                          {bounty.task.fileName}
+                        </span>
+                        <Figures
+                          compact
+                          items={[
+                            { label: "File", bytes: bounty.task.byteLength },
+                            { label: "At most", bytes: bounty.task.targetBytes },
+                          ]}
+                        />
                       </>
                     ) : null}
                   </span>

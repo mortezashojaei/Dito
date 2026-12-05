@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router";
 import { ApiError, fetchBounty, fetchConfig, type ChainConfig } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
-import { shortAddress, SizeBar, StatusMark, type BarTick } from "../components/Marks";
+import { Figures, shortAddress, StatusMark, type Figure } from "../components/Marks";
 import { NextStep } from "../components/NextStep";
 import { Timeline } from "../components/Timeline";
 import { readEditToken } from "../edit-token";
@@ -105,7 +105,6 @@ export function BountyDetail() {
   const steps = journeySteps({ status: bounty.status, started, submitted, accepted });
   const local = config?.mode === "memory" && bounty.status !== "draft";
   const open = bounty.status !== "paid" && bounty.status !== "refunded";
-  const ticks: BarTick[] = bounty.attempts.flatMap((item) => item.submissions.map((submission) => ({ bytes: submission.sizeBytes, verdict: submission.verdict, label: item.agentName })));
   const events = [...bounty.events].reverse();
   const visibleEvents = allEvents ? events : events.slice(0, shownEvents);
 
@@ -138,24 +137,11 @@ export function BountyDetail() {
       <section className="job">
         {bounty.task ? (
           <>
-            <div className="job-file">
-              <a className="file-name" href={`/api/bounties/${bounty.id}/file`} download>
-                <Icon name="file" />
-                {bounty.task.fileName}
-              </a>
-              <span className="byte-nums">
-                {formatBytes(bounty.task.byteLength)} B<span aria-hidden="true"> → </span>
-                <span className="sr-only"> down to </span>≤ {formatBytes(bounty.task.targetBytes)} B
-              </span>
-            </div>
-            <SizeBar byteLength={bounty.task.byteLength} targetBytes={bounty.task.targetBytes} ticks={ticks} scale />
-            {ticks.length > 0 ? (
-              <p className="legend">
-                <span className="key is-target" /> Target
-                <span className="key is-accepted" /> Passed
-                <span className="key is-rejected" /> Failed
-              </p>
-            ) : null}
+            <a className="file-name" href={`/api/bounties/${bounty.id}/file`} download>
+              <Icon name="file" />
+              {bounty.task.fileName}
+            </a>
+            <Figures items={jobFigures(bounty)} />
           </>
         ) : (
           <p className="muted">No file yet</p>
@@ -217,6 +203,24 @@ export function BountyDetail() {
   );
 }
 
+function jobFigures(bounty: BountyDetail): Figure[] {
+  const task = bounty.task;
+  if (!task) return [];
+  const items: Figure[] = [
+    { label: "File", bytes: task.byteLength },
+    { label: "At most", bytes: task.targetBytes },
+  ];
+  const passed = acceptedBytes(bounty);
+  if (passed != null) items.push({ label: "Passed", bytes: passed, tone: "pass" });
+  return items;
+}
+
+function acceptedBytes(bounty: BountyDetail): number | null {
+  const accepted = bounty.attempts.flatMap((attempt) => attempt.submissions).filter((item) => item.verdict === "accepted");
+  if (accepted.length === 0) return null;
+  return Math.min(...accepted.map((item) => item.sizeBytes));
+}
+
 function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
   const { attempt, bounty } = props;
   const won = attempt.submissions.find((item) => item.verdict === "accepted");
@@ -249,13 +253,6 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
           </span>
         ) : null}
       </div>
-      {bounty.task && attempt.submissions.length > 0 ? (
-        <SizeBar
-          byteLength={bounty.task.byteLength}
-          targetBytes={bounty.task.targetBytes}
-          ticks={attempt.submissions.map((item) => ({ bytes: item.sizeBytes, verdict: item.verdict, label: attempt.agentName }))}
-        />
-      ) : null}
       {attempt.submissions.length > 0 ? (
         <details className="tries">
           <summary>

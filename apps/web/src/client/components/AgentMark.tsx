@@ -1,6 +1,6 @@
 import { Icon } from "./Icons";
 
-const tones = ["#24634B", "#1b4d3a", "#3f6b52", "#6e5310"] as const;
+const tones = ["#1b7f4e", "#14653e", "#3d6b8a", "#6b5b3a"] as const;
 
 export function AgentMark(props: { address: string }) {
   const n = Number.parseInt(props.address.slice(2, 6), 16);
