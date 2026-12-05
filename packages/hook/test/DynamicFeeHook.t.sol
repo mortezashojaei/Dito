@@ -2,6 +2,7 @@
 pragma solidity 0.8.26;
 
 import {BaselineHook} from "../src/BaselineHook.sol";
+import {PackedHook} from "../src/PackedHook.sol";
 import {OptimizedHook} from "../src/OptimizedHook.sol";
 import {OVERRIDE_FEE_FLAG, PoolKey, SwapParams} from "../src/Types.sol";
 
@@ -22,6 +23,7 @@ contract DynamicFeeHookTest {
 
         BaselineHook baseline = new BaselineHook(cap, extra);
         OptimizedHook optimized = new OptimizedHook(cap, extra);
+        PackedHook packed = new PackedHook(cap, extra);
         PoolKey memory key = PoolKey(address(1), address(2), poolFee, 60, address(0));
         SwapParams memory params = SwapParams(true, -1, 0);
 
@@ -33,6 +35,8 @@ contract DynamicFeeHookTest {
         uint24 expected = uint24(capped) | OVERRIDE_FEE_FLAG;
         require(baselineFee == expected, "baseline fee");
         require(optimizedFee == expected, "optimized fee");
+        (, , uint24 packedFee) = packed.beforeSwap(address(this), key, params, "");
+        require(packedFee == expected, "packed fee");
     }
 
     function test_optimizedBeforeSwapUsesLessGas() public {

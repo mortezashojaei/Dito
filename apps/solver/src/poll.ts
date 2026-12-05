@@ -1,8 +1,10 @@
 import { submissionKey } from "@dito/chain";
-import type { BountyDetail, Submission } from "@dito/model";
+import type { BountyDetail, BountyVerifier, Submission } from "@dito/model";
 import { compressGzip, encodeBase64, textToBytes, verifyHook } from "@dito/verifier";
 
 export type SolverActions = {
+  verifier?: BountyVerifier;
+  compress?: (input: Uint8Array) => Promise<Uint8Array>;
   swap?: () => Promise<string>;
   hookSource?: string;
   hookReady?: () => Promise<boolean>;
@@ -31,8 +33,13 @@ export async function pollOnce(
     if (bounty.status !== "funded" || !bounty.task) continue;
     if (Date.parse(bounty.deadline) <= Date.now()) continue;
 
-    const note = await solveOne(api, bounty, limits?.maxSubmissions, actions);
-    if (note) notes.push(note);
+    if (actions?.verifier && bounty.verifier !== actions.verifier) continue;
+    try {
+      const note = await solveOne(api, bounty, limits?.maxSubmissions, actions);
+      if (note) notes.push(note);
+    } catch (error) {
+      notes.push(`${bounty.id}: ${error instanceof Error ? error.message : "Solver failed"}`);
+    }
   }
   return notes;
 }
@@ -57,7 +64,7 @@ async function solveOne(
 
   if (reachedLimit(attempt.submissions.length, maxSubmissions)) return null;
   const raw = await api.getFile(bounty.id);
-  const gzip = await compressGzip(raw);
+  const gzip = await (actions?.compress ?? compressGzip)(raw);
   const gzipHash = submissionKey(gzip);
   if (attempt.submissions.some((submission) => submission.artifactHash === gzipHash)) return null;
   const result = await api.submit(bounty.id, attempt.id, encodeBase64(gzip));

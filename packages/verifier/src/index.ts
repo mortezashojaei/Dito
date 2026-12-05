@@ -35,6 +35,21 @@ export async function compressGzip(payload: Uint8Array): Promise<Uint8Array> {
   return best;
 }
 
+export async function compressGzipFast(payload: Uint8Array): Promise<Uint8Array> {
+  return gzipSync(payload, { level: 1, mem: 4, mtime: 0 });
+}
+
+export async function compressGzipSearch(payload: Uint8Array): Promise<Uint8Array> {
+  let best = await compressGzip(payload);
+  for (const level of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
+    for (const mem of [4, 8, 12] as const) {
+      const candidate = gzipSync(payload, { level, mem, mtime: 0 });
+      if (candidate.byteLength < best.byteLength) best = candidate;
+    }
+  }
+  return best;
+}
+
 export async function verifyCompression(
   payload: Uint8Array,
   artifact: Uint8Array,
@@ -113,4 +128,4 @@ export {
   whbarToken,
 } from "./swap";
 export type { SwapTransaction } from "./swap";
-export { baselineHookSource, optimizedHookSource, storageReads, verifyHook } from "./hook";
+export { baselineHookSource, optimizedHookSource, packedHookSource, storageReads, verifyHook } from "./hook";

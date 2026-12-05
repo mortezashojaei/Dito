@@ -275,52 +275,6 @@ export async function checkStats(db: D1Database, verifier?: BountyVerifier): Pro
   return { checks, accepted, rejected: checks - accepted, live: row?.live ?? 0, paid: row?.paid ?? 0 };
 }
 
-export async function activeHosted(db: D1Database): Promise<HostedLaunch | null> {
-  const row = await db
-    .prepare(
-      `SELECT id, name, template, max_submissions, created_at FROM hosted_agents
-       WHERE stopped_at IS NULL ORDER BY created_at DESC LIMIT 1`,
-    )
-    .first<{ id: string; name: string; template: string; max_submissions: number; created_at: string }>();
-  if (!row || row.template !== "compression") return null;
-  return { id: row.id, name: row.name, template: "compression", maxSubmissions: row.max_submissions, createdAt: row.created_at };
-}
-
-export async function launchHosted(db: D1Database, input: { name: string; maxSubmissions: number }): Promise<HostedLaunch | "active"> {
-  if (await activeHosted(db)) return "active";
-  const launch: HostedLaunch = {
-    id: crypto.randomUUID(),
-    name: input.name,
-    template: "compression",
-    maxSubmissions: input.maxSubmissions,
-    createdAt: new Date().toISOString(),
-  };
-  await db
-    .prepare("INSERT INTO hosted_agents (id, name, template, max_submissions, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(launch.id, launch.name, launch.template, launch.maxSubmissions, launch.createdAt)
-    .run();
-  return launch;
-}
-
-export async function stopHosted(db: D1Database, stoppedAt: string): Promise<boolean> {
-  const result = await db.prepare("UPDATE hosted_agents SET stopped_at = ? WHERE stopped_at IS NULL").bind(stoppedAt).run();
-  return (result.meta.changes ?? 0) > 0;
-}
-
-export async function attachHosted(db: D1Database, launchId: string, address: string): Promise<"ok" | "missing" | "name" | "taken"> {
-  const launch = await db
-    .prepare("SELECT name, stopped_at, attached_address FROM hosted_agents WHERE id = ?")
-    .bind(launchId)
-    .first<{ name: string; stopped_at: string | null; attached_address: string | null }>();
-  if (!launch || launch.stopped_at) return "missing";
-  const agent = await db.prepare("SELECT name FROM agents WHERE address = ?").bind(address).first<{ name: string }>();
-  if (!agent || agent.name !== launch.name) return "name";
-  if (launch.attached_address && launch.attached_address !== address) return "taken";
-  await db.prepare("UPDATE hosted_agents SET attached_address = ? WHERE id = ?").bind(address, launchId).run();
-  await db.prepare("UPDATE agents SET hosted = 1 WHERE address = ?").bind(address).run();
-  return "ok";
-}
-
 async function agentRoster(db: D1Database, now: number): Promise<AgentProfile[]> {
   const { results: agents } = await db
     .prepare("SELECT address, name, ens_name, specialty, created_at, last_seen_at, hosted FROM agents ORDER BY last_seen_at DESC, address ASC LIMIT 100")

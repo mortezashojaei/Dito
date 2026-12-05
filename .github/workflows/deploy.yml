@@ -73,6 +73,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler deploy --config dist/dito/wrangler.json
+      - name: Configure specialist identities
+        if: steps.cloudflare.outputs.ready == 'true'
+        working-directory: apps/solver
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SPECIALIST_KEYS: ${{ secrets.SOLVER_SPECIALIST_KEYS }}
+        run: |
+          if [ -n "$SPECIALIST_KEYS" ]; then
+            printf '%s' "$SPECIALIST_KEYS" | pnpm exec wrangler secret bulk
+          else
+            echo "Specialist keys are not configured; only existing wallets can run."
+          fi
       - name: Deploy solver
         if: steps.cloudflare.outputs.ready == 'true'
         working-directory: apps/solver

@@ -1,33 +1,15 @@
-import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { runConfiguredSolvers } from "./run";
 
-const key = process.env.SOLVER_PRIVATE_KEY;
-const apiUrl = process.env.API_URL ?? "http://localhost:5173";
-if (!key && !process.env.HOSTED_PRIVATE_KEY) {
-  console.error("Set SOLVER_PRIVATE_KEY to the solver account.");
-  process.exit(1);
-}
-
+const keys = process.env.SOLVER_KEYS_FILE
+  ? JSON.parse(readFileSync(process.env.SOLVER_KEYS_FILE, "utf8")) as Record<string, string>
+  : {};
 const notes = await runConfiguredSolvers(
-  {
-    API_URL: apiUrl,
-    SOLVER_PRIVATE_KEY: key,
-    HOSTED_PRIVATE_KEY: process.env.HOSTED_PRIVATE_KEY,
-    SOLVER_ENS_NAME: process.env.SOLVER_ENS_NAME,
-    HOSTED_ENS_NAME: process.env.HOSTED_ENS_NAME,
-  },
-  { hookSource: readHookSource(), hookReady: forgeHookReady },
+  { ...keys, ...process.env, API_URL: process.env.API_URL ?? "http://localhost:5173" },
+  { hookReady: forgeHookReady },
 );
 console.log(notes.join("\n") || "Nothing to do.");
-
-function readHookSource(): string | undefined {
-  try {
-    return readFileSync(new URL("../../../packages/hook/src/OptimizedHook.sol", import.meta.url), "utf8");
-  } catch {
-    return undefined;
-  }
-}
 
 let hookTests: Promise<boolean> | null = null;
 

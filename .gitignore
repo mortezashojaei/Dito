@@ -11,3 +11,5 @@ packages/escrow/cache
 packages/hook/out
 packages/hook/cache
 cache
+
+.specialist-keys.json

@@ -104,7 +104,7 @@ export function submissionTxHash(artifact: Uint8Array): Hex | null {
   return text as Hex;
 }
 
-export function encodeSwapCall(input: { recipient: Address; deadline: bigint; amountIn: bigint }): Hex {
+export function encodeSwapCall(input: { recipient: Address; deadline: bigint; amountIn: bigint; amountOutMinimum?: bigint }): Hex {
   const exact = encodeFunctionData({
     abi: swapRouterAbi,
     functionName: "exactInput",
@@ -114,7 +114,7 @@ export function encodeSwapCall(input: { recipient: Address; deadline: bigint; am
         recipient: input.recipient,
         deadline: input.deadline,
         amountIn: input.amountIn,
-        amountOutMinimum: 0n,
+        amountOutMinimum: input.amountOutMinimum ?? 0n,
       },
     ],
   });

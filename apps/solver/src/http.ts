@@ -66,12 +66,6 @@ export async function runSolver(
   return pollOnce(createHttpSolver(account, apiUrl, profile), limits, actions);
 }
 
-export async function attachHosted(account: PrivateKeyAccount, apiUrl: string, launchId: string): Promise<void> {
-  const base = apiUrl.replace(/\/$/, "");
-  const body = JSON.stringify({ launchId });
-  await requestJson(account, base, "/api/agents/hosted/attach", "POST", body);
-}
-
 async function requestJson<T>(
   account: PrivateKeyAccount,
   base: string,

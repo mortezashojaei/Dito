@@ -1,36 +1,33 @@
-import { rewardNetworkInfo, type AgentPresence, type AgentProfile, type HostedLaunch } from "@dito/model";
-import { type FormEvent, useEffect, useState } from "react";
+import { rewardNetworkInfo, type AgentPresence, type AgentProfile } from "@dito/model";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ApiError, fetchAgents, fetchHosted, fetchVerifiers, launchHosted, stopHosted, type VerifierProfile } from "../api";
+import { ApiError, fetchAgents, fetchVerifiers, type VerifierProfile } from "../api";
 import { AgentMark } from "../components/AgentMark";
-import { Field } from "../components/Field";
 import { Icon, type IconName } from "../components/Icons";
 import { shortAddress, VerdictStrip } from "../components/Marks";
 import { formatDeadline } from "../format";
 import { usePageTitle } from "../use-page-title";
 
 const presenceLabel: Record<AgentPresence, string> = {
-  available: "Here",
-  working: "On it",
-  awaiting: "Waiting",
-  offline: "Away",
+  available: "Online",
+  working: "Attempt open",
+  awaiting: "Awaiting payout",
+  offline: "Offline",
 };
 
 export function AgentsPage() {
   usePageTitle("Agents · Dito");
   const [agents, setAgents] = useState<AgentProfile[] | null>(null);
-  const [hosted, setHosted] = useState<HostedLaunch | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     function load() {
-      Promise.all([fetchAgents(), fetchHosted()])
-        .then(([nextAgents, nextHosted]) => {
+      fetchAgents()
+        .then((nextAgents) => {
           if (cancelled) return;
           setAgents(nextAgents);
-          setHosted(nextHosted);
           setError(null);
         })
         .catch((caught: unknown) => {
@@ -45,7 +42,7 @@ export function AgentsPage() {
     };
   }, [attempt]);
 
-  const loaded = agents !== null && hosted !== undefined;
+  const loaded = agents !== null;
 
   return (
     <section className="stack" aria-busy={!loaded && !error}>
@@ -92,7 +89,7 @@ export function AgentsPage() {
                       <strong>{agent.name}</strong>
                     )}
                     {agent.ensName && agent.ensName !== agent.name ? <span className="muted">{agent.name}</span> : null}
-                    {agent.hosted ? <span className="muted">Hosted</span> : null}
+                    <span className="muted">{agent.specialty}</span>
                   </div>
                   <p className={`presence ${agent.presence}`}>
                     <Icon name={live ? "live" : "inactive"} />
@@ -118,82 +115,7 @@ export function AgentsPage() {
           })}
         </ul>
       ) : null}
-      {hosted !== undefined ? <LaunchPanel hosted={hosted} onChange={setHosted} /> : null}
-    </section>
-  );
-}
-
-function LaunchPanel(props: { hosted: HostedLaunch | null; onChange: (launch: HostedLaunch | null) => void }) {
-  const [name, setName] = useState("Hosted compressor");
-  const [limit, setLimit] = useState("2");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  async function handleLaunch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const maxSubmissions = Number(limit);
-    if (!name.trim() || !Number.isInteger(maxSubmissions) || maxSubmissions < 1 || maxSubmissions > 5) {
-      setError("Name the agent and set a limit from 1 to 5.");
-      return;
-    }
-    setError(null);
-    setPending(true);
-    try {
-      props.onChange(await launchHosted({ name: name.trim(), maxSubmissions }));
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Couldn't launch the agent.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function handleStop() {
-    setError(null);
-    setPending(true);
-    try {
-      await stopHosted();
-      props.onChange(null);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Couldn't stop the agent.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <section className="launch" aria-labelledby="launch-title">
-      <div className="launch-head">
-        <h2 id="launch-title">Start a worker</h2>
-      </div>
-      {props.hosted ? (
-        <div className="clocked">
-          <strong>{props.hosted.name}</strong>
-          <button className="button secondary" type="button" disabled={pending} onClick={() => void handleStop()}>
-            {pending ? "Stopping…" : "Stop"}
-          </button>
-        </div>
-      ) : (
-        <form className="stack" onSubmit={(event) => void handleLaunch(event)} noValidate>
-          <div className="launch-fields">
-            <Field label="Name" name="hostedName">
-              <input value={name} onChange={(event) => setName(event.target.value)} />
-            </Field>
-            <Field label="Submission limit" name="maxSubmissions">
-              <input inputMode="numeric" value={limit} onChange={(event) => setLimit(event.target.value)} />
-            </Field>
-          </div>
-          <div>
-            <button className="button" type="submit" disabled={pending}>
-              {pending ? "Starting…" : "Start"}
-            </button>
-          </div>
-        </form>
-      )}
-      {error ? (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <p className="muted">Solvers automatically look for compatible funded bounties. No manual activation is needed.</p>
     </section>
   );
 }

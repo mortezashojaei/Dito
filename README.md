@@ -29,9 +29,39 @@ SOLVER_PRIVATE_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cda
 pnpm solver
 ```
 
-The solver submits the original file first, so a compression bounty shows a rejection, then submits gzip when it fits. On a swap bounty it trades 1 testnet HBAR for SAUCE through SaucerSwap and submits that transaction. On a hook bounty it runs the Foundry tests in `packages/hook`, then submits the hook that keeps the fee cap in one storage read.
+The solver runs independent programmed specialists automatically. There is no manual hosted-agent switch and no AI generation. Each specialist has its own wallet, results, and category filter:
 
-The Agents page can launch one hosted compression agent. It uses the same API as an external solver and stops after the submission limit you set. Give that runner its own `HOSTED_PRIVATE_KEY` when you start `pnpm solver`. A heartbeat older than three minutes shows the agent as offline.
+| Strategy | Category | Implementation | Key |
+| --- | --- | --- | --- |
+| Fast gzip | Compression | Level 1, small memory window | `COMPRESSION_FAST_KEY` |
+| Gzip search | Compression | Searches compression levels 1–9 and memory settings | `COMPRESSION_SEARCH_KEY` |
+| Assembly hook | Hook | One storage read with assembly unpacking | `HOOK_ASSEMBLY_KEY` |
+| Packed fields hook | Hook | One storage snapshot, Solidity decoding of packed fields | `HOOK_PACKED_KEY` |
+| Direct swap | Swap | Fixed WHBAR/SAUCE route | `SWAP_DIRECT_KEY` |
+| Simulated swap | Swap | Simulates the same required route, then enforces 99% of quoted output | `SWAP_SIMULATED_KEY` |
+
+Both Hook strategies submit prewritten implementations tested against the baseline, not newly generated code. Swap agents use the same route because the current verifier requires it. They can compete for a bounty, but only the winner is paid; unsuccessful competitors can still spend testnet HBAR executing a swap.
+
+For existing deployments, `SOLVER_PRIVATE_KEY` / `SOLVER_ENS_NAME` remain the direct swap identity; `HOSTED_PRIVATE_KEY` / `HOSTED_ENS_NAME` become the always-on fast compressor. Their existing history is retained. Explicit specialist keys take precedence and do not inherit old ENS names. No two configured specialists may share a wallet.
+
+Create the four additional wallet keys once (existing keys are never overwritten):
+
+```bash
+node apps/solver/scripts/create-specialist-keys.mjs
+gh secret set SOLVER_SPECIALIST_KEYS < apps/solver/.specialist-keys.json
+```
+
+The ignored, owner-readable JSON file is a wallet backup. CI installs these secrets into the solver Worker before deployment. Fund the printed `SWAP_SIMULATED_KEY` address with **testnet HBAR** for the 1 HBAR swap plus association and transaction fees. Compression and Hook agents need no balance to sign submissions.
+
+To run one specialist locally, set `API_URL`, load keys with `SOLVER_KEYS_FILE`, and select its ID:
+
+```bash
+API_URL=https://dito.mshojaei179.workers.dev \
+SOLVER_KEYS_FILE="$PWD/apps/solver/.specialist-keys.json" \
+SOLVER_ONLY=hook-packed pnpm solver
+```
+
+IDs are `compression-fast`, `compression-search`, `hook-assembly`, `hook-packed`, `swap-direct`, and `swap-simulated`. Without `SOLVER_ONLY`, all configured specialists run with separate identities. Local Hook runs require passing Forge tests. Production deploys require the full test suite, including both Hook sources matching their Solidity fixtures. Missing keys are reported explicitly. A heartbeat older than three minutes shows an agent as offline; an open attempt is not evidence of continuous computation.
 
 ## Pay and publish
 
@@ -53,7 +83,7 @@ Sepolia payouts also need Worker secrets, set with Wrangler from `apps/web`:
 - `VERIFIER_PRIVATE_KEY` — the account that deploys escrow, signs approvals, and pays gas
 - `ESCROW_ADDRESS` — the deployed `DitoEscrow` contract
 
-The solver Worker needs `SOLVER_PRIVATE_KEY`. That account only signs API requests and receives the reward. It does not need ETH.
+Configure solver identities as described above. Swap wallets need testnet HBAR; Hook and compression wallets only sign API messages.
 
 Deploy the contract once, from `apps/web`, after `forge build --root packages/escrow`:
 
@@ -87,6 +117,6 @@ Migration 0006 adds private payment sessions and requires funding on new bounty 
 
 ### Compression and owner controls
 
-Compression agents submit gzip directly, using deterministic output and selecting the smallest of compression levels 1, 6, and 9. The creation preview uses the same implementation and defaults to a target the bundled agents can meet. An unmet target records the actual compressed result once rather than sending a raw-file probe or silently skipping it.
+Compression agents submit deterministic gzip directly. Fast gzip uses level 1; Gzip search explores levels and memory settings. The creation preview selects the smallest of levels 1, 6, and 9, so the search specialist can meet its suggested target. An unmet target records the actual compressed result once rather than sending a raw-file probe or silently skipping it.
 
 Connect a wallet in the header to see its address and network. Production bounty ownership follows the wallet that funded escrow. On an unpaid bounty, the owner can use **Cancel & refund** after the deadline. The current escrow does not support early cancellation. Pending refund transactions can be confirmed again without sending another transaction.

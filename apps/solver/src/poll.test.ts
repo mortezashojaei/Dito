@@ -1,7 +1,7 @@
 import { submissionKey } from "@dito/chain";
 import type { BountyDetail, Submission } from "@dito/model";
 import { decodeBase64, textToBytes, verifyCompression } from "@dito/verifier";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pollOnce, type SolverApi } from "./poll";
 
 const text = "Dito ".repeat(80);
@@ -69,6 +69,24 @@ function fake(targetBytes: number) {
 }
 
 describe("pollOnce", () => {
+  it("does not attempt bounties outside the specialist's category", async () => {
+    const { api, submitted } = fake(200);
+    const start = vi.spyOn(api, "startAttempt");
+    await pollOnce(api, undefined, { verifier: "hook" });
+    expect(start).not.toHaveBeenCalled();
+    expect(submitted).toEqual([]);
+  });
+
+  it("continues to other bounties when one strategy execution fails", async () => {
+    const { api } = fake(200);
+    api.listFunded = async () => [{ id: "first" }, { id: "second" }];
+    api.getBounty = async (id) => ({ ...bounty(200), id });
+    const compress = vi.fn().mockRejectedValueOnce(new Error("Strategy failed")).mockResolvedValue(new Uint8Array([1]));
+    const notes = await pollOnce(api, undefined, { verifier: "compression", compress });
+    expect(compress).toHaveBeenCalledTimes(2);
+    expect(notes[0]).toBe("first: Strategy failed");
+  });
+
   it("submits only gzip and succeeds with a one-submission budget", async () => {
     const { api, submitted } = fake(200);
     await pollOnce(api, { maxSubmissions: 1 });
