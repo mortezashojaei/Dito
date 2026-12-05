@@ -6,6 +6,7 @@ export type SubmissionVerdict = "accepted" | "rejected";
 export type Submission = {
   id: string;
   sizeBytes: number;
+  transactionHash?: string | null;
   verdict: SubmissionVerdict;
   reason: string | null;
   artifactHash: string;

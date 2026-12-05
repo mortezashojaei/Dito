@@ -17,7 +17,7 @@ import {
   type BountyStatus,
   type Submission,
 } from "@dito/model";
-import { decodeBase64, textToBytes } from "@dito/verifier";
+import { decodeBase64, submissionTxHash, textToBytes } from "@dito/verifier";
 
 const summaryColumns = `id, title, reward_amount, reward_network, verifier_kind, deadline, status, created_at, updated_at,
   payload_filename, payload_bytes, target_bytes, verifier_address, requester_address, fund_tx, claim_tx, refund_tx, winner_submission_id`;
@@ -81,6 +81,23 @@ export async function bountyDetail(db: D1Database, id: string): Promise<BountyDe
   const bounty = await getBounty(db, id);
   if (!bounty) return null;
   const [attempts, events] = await Promise.all([listAttempts(db, id), listEvents(db, id)]);
+  if (bounty.verifier === "swap") {
+    const { results } = await db.prepare("SELECT id, artifact_base64 FROM submissions WHERE bounty_id = ?")
+      .bind(id).all<{ id: string; artifact_base64: string }>();
+    const hashes = new Map(results.map((row) => {
+      const artifact = decodeBase64(row.artifact_base64);
+      return [row.id, artifact ? submissionTxHash(artifact) : null];
+    }));
+    for (const attempt of attempts) {
+      for (const submission of attempt.submissions) submission.transactionHash = hashes.get(submission.id) ?? null;
+    }
+    // Format historical events too, without rewriting stored activity.
+    for (const event of events) {
+      if (event.kind === "submitted") event.summary = event.summary
+        .replace(/submitted \d+ bytes\./, "submitted a swap transaction.")
+        .replace("The check accepted them.", "The swap passed verification.");
+    }
+  }
   return { ...bounty, attempts, events };
 }
 

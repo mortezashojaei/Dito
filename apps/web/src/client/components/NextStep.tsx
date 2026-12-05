@@ -127,7 +127,7 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
           tone: "done",
           icon: "paid",
           title: accepted ? `Paid to ${accepted.attempt.agentName}` : "Paid",
-          line: accepted ? `${formatBytes(accepted.item.sizeBytes)} B passed the check` : undefined,
+          line: accepted ? (bounty.verifier === "swap" ? "Swap verified · HBAR → SAUCE" : `${formatBytes(accepted.item.sizeBytes)} B passed the check`) : undefined,
         };
       case "refunded":
         return { tone: "quiet", icon: "refund", title: "Refunded", line: "The reward went back." };
@@ -174,6 +174,7 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
 }
 
 export function bestSize(bounty: BountyDetail): number | null {
+  if (bounty.verifier !== "compression") return null;
   const sizes = bounty.attempts.flatMap((attempt) => attempt.submissions.map((item) => item.sizeBytes));
   return sizes.length > 0 ? Math.min(...sizes) : null;
 }

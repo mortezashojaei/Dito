@@ -243,7 +243,7 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
         {won ? (
           <span className="verdict accepted">
             <Icon name="paid" />
-            Won · {formatBytes(won.sizeBytes)} B
+            Won · {bounty.verifier === "swap" ? "Swap verified" : `${formatBytes(won.sizeBytes)} B`}
           </span>
         ) : working ? (
           <span className="presence working">
@@ -253,7 +253,7 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
         ) : last ? (
           <span className="verdict rejected">
             <Icon name="no" />
-            {bounty.verifier === "compression" && last.sizeBytes > (bounty.task?.targetBytes ?? Infinity) ? "Target not reached · " : ""}{formatBytes(last.sizeBytes)} B
+            {bounty.verifier === "swap" ? "Swap rejected" : `${last.sizeBytes > (bounty.task?.targetBytes ?? Infinity) ? "Target not reached · " : ""}${formatBytes(last.sizeBytes)} B`}
           </span>
         ) : null}
       </div>
@@ -267,12 +267,12 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
               <li key={submission.id}>
                 <span className={submission.verdict === "accepted" ? "verdict accepted" : "verdict rejected"}>
                   <Icon name={submission.verdict === "accepted" ? "paid" : "no"} />
-                  {formatBytes(submission.sizeBytes)} B
+                  {bounty.verifier === "swap" ? (submission.verdict === "accepted" ? "Swap verified" : "Swap rejected") : `${formatBytes(submission.sizeBytes)} B`}
                 </span>
                 {submission.reason ? <span className="muted">{submission.reason}</span> : null}
-                <a href={`/api/bounties/${bounty.id}/submissions/${submission.id}`} download>
-                  File
-                </a>
+                {bounty.verifier === "swap" ? (
+                  submission.transactionHash ? <a href={`https://hashscan.io/testnet/transaction/${submission.transactionHash}`} target="_blank" rel="noreferrer">View swap transaction</a> : null
+                ) : <a href={`/api/bounties/${bounty.id}/submissions/${submission.id}`} download>File</a>}
               </li>
             ))}
           </ul>
