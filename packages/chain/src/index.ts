@@ -19,6 +19,18 @@ export const sepolia = {
   rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
 } as const;
 
+/** ENSIP-11 coin type for the Hedera testnet EVM chain. */
+export const hederaEnsCoinType = 0x80000000 | 296;
+
+export function rewardAddress(input: {
+  ensName: string | null;
+  signedAddress: Address;
+  resolvedAddress: Address | null;
+}): Address | null {
+  if (!input.ensName) return input.signedAddress;
+  return input.resolvedAddress;
+}
+
 export const hederaTestnet = defineChain({
   id: 296,
   name: "Hedera Testnet",

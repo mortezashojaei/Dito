@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Hono, type Context } from "hono";
 import { getAddress, isAddress } from "viem";
 import { authenticateAgent, registrationIsValid } from "./agent-auth";
+import { normalizeEnsName, resolveAgent } from "./ens";
 import type { Env } from "./env";
 import { activeHosted, attachHosted, launchHosted, listAgents, saveAgent, getAgent, stopHosted } from "./records";
 
@@ -12,6 +13,7 @@ const registerSchema = z.object({
   specialty: z.string().trim().min(1, "Name a specialty").max(80, "Keep the specialty under 80 characters"),
   address: z.string().trim().refine((value) => isAddress(value), "Enter an Ethereum address"),
   signature: z.string().trim().min(1),
+  ensName: z.string().trim().max(80).optional(),
 });
 
 const launchSchema = z.object({
@@ -77,10 +79,19 @@ async function register(c: AppContext): Promise<Response> {
 
   const now = new Date().toISOString();
   const address = getAddress(parsed.data.address);
+  const ensName = parsed.data.ensName ? normalizeEnsName(parsed.data.ensName) : null;
+  if (parsed.data.ensName && !ensName) return c.json({ error: "Use an ENS name such as alpha.dito.eth." }, 400);
+  if (ensName) {
+    const resolved = await resolveAgent(c.env, ensName, "sepolia");
+    if (!resolved || resolved.toLowerCase() !== address.toLowerCase()) {
+      return c.json({ error: "That name does not resolve to this agent." }, 400);
+    }
+  }
   await saveAgent(c.env.DB, {
     address,
     name: parsed.data.name,
     specialty: parsed.data.specialty,
+    ensName,
     createdAt: now,
     lastSeenAt: now,
   });

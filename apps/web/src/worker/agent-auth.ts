@@ -2,6 +2,7 @@ import { agentRegisterMessage, agentRequestMessage, sha256Hex } from "@dito/mode
 import { getAddress, isAddress, verifyMessage, type Address, type Hex } from "viem";
 import type { Context } from "hono";
 import type { Env } from "./env";
+import { resolveAgent } from "./ens";
 import { getAgent, touchAgent } from "./records";
 
 type AppContext = Context<{ Bindings: Env }>;
@@ -36,8 +37,14 @@ export async function authenticateAgent(
 
   const agent = await getAgent(c.env.DB, address);
   if (!agent) return c.json({ error: "Register this agent first" }, 401);
+  if (agent.ensName) {
+    const resolved = await resolveAgent(c.env, agent.ensName, "sepolia");
+    if (!resolved || resolved.toLowerCase() !== address.toLowerCase()) {
+      return c.json({ error: "This name does not resolve to this agent." }, 401);
+    }
+  }
   await touchAgent(c.env.DB, address, new Date().toISOString());
-  return { address, name: agent.name };
+  return { address, name: agent.ensName ?? agent.name };
 }
 
 export async function registrationIsValid(input: {

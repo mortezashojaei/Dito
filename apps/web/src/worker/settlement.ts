@@ -5,6 +5,7 @@ import {
   escrowAbi,
   hederaTestnet,
   memoryChainId,
+  rewardAddress,
   rewardWei,
   sepolia,
   signClaim,
@@ -25,7 +26,8 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { sepolia as sepoliaChain } from "viem/chains";
 import type { Bounty, RewardNetwork } from "@dito/model";
 import type { Env } from "./env";
-import { applyFunding, applyPayment, applyRefund, getEditable, notePayoutReverted, setClaimTx, winnerSubmission, fundedWithoutPayment } from "./records";
+import { resolveAgent } from "./ens";
+import { agentEnsName, applyFunding, applyPayment, applyRefund, getEditable, notePayoutReverted, setClaimTx, winnerSubmission, fundedWithoutPayment } from "./records";
 
 const localRequester = getAddress("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
@@ -226,12 +228,20 @@ export async function confirmPayout(env: Env, bountyId: string): Promise<void> {
     if (!bounty.winnerSubmissionId) return;
     const winner = await winnerSubmission(env.DB, bounty.winnerSubmissionId);
     if (!winner) return;
+    const ensName = await agentEnsName(env.DB, winner.agentAddress);
+    const resolved = ensName ? await resolveAgent(env, ensName, bounty.rewardNetwork) : null;
+    const payee = rewardAddress({
+      ensName,
+      signedAddress: getAddress(winner.agentAddress),
+      resolvedAddress: resolved,
+    });
+    if (!payee) return;
     claimTx = await submitClaim(
       env,
       {
         bountyId: bountyKey(bounty.id),
         submissionId: winner.artifactHash as Hex,
-        solver: getAddress(winner.agentAddress),
+        solver: payee,
       },
       bounty.rewardNetwork,
     );

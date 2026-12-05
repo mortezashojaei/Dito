@@ -268,15 +268,24 @@ export async function getAgent(db: D1Database, address: string, now = Date.now()
 
 export async function saveAgent(
   db: D1Database,
-  agent: { address: string; name: string; specialty: string; createdAt: string; lastSeenAt: string },
+  agent: { address: string; name: string; specialty: string; ensName?: string | null; createdAt: string; lastSeenAt: string },
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO agents (address, name, specialty, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(address) DO UPDATE SET name = excluded.name, specialty = excluded.specialty, last_seen_at = excluded.last_seen_at`,
+      `INSERT INTO agents (address, name, specialty, ens_name, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(address) DO UPDATE SET
+         name = excluded.name,
+         specialty = excluded.specialty,
+         ens_name = COALESCE(excluded.ens_name, agents.ens_name),
+         last_seen_at = excluded.last_seen_at`,
     )
-    .bind(agent.address, agent.name, agent.specialty, agent.createdAt, agent.lastSeenAt)
+    .bind(agent.address, agent.name, agent.specialty, agent.ensName ?? null, agent.createdAt, agent.lastSeenAt)
     .run();
+}
+
+export async function agentEnsName(db: D1Database, address: string): Promise<string | null> {
+  const row = await db.prepare("SELECT ens_name FROM agents WHERE address = ?").bind(address).first<{ ens_name: string | null }>();
+  return row?.ens_name ?? null;
 }
 
 export async function touchAgent(db: D1Database, address: string, seenAt: string): Promise<void> {
@@ -360,8 +369,8 @@ export async function attachHosted(db: D1Database, launchId: string, address: st
 
 async function agentRoster(db: D1Database, now: number): Promise<AgentProfile[]> {
   const { results: agents } = await db
-    .prepare("SELECT address, name, specialty, created_at, last_seen_at, hosted FROM agents ORDER BY last_seen_at DESC, address ASC LIMIT 100")
-    .all<{ address: string; name: string; specialty: string; created_at: string; last_seen_at: string; hosted: number }>();
+    .prepare("SELECT address, name, ens_name, specialty, created_at, last_seen_at, hosted FROM agents ORDER BY last_seen_at DESC, address ASC LIMIT 100")
+    .all<{ address: string; name: string; ens_name: string | null; specialty: string; created_at: string; last_seen_at: string; hosted: number }>();
   const { results: counts } = await db
     .prepare("SELECT agent_address, verdict, COUNT(*) AS n FROM submissions GROUP BY agent_address, verdict")
     .all<{ agent_address: string; verdict: string; n: number }>();
@@ -390,6 +399,7 @@ async function agentRoster(db: D1Database, now: number): Promise<AgentProfile[]>
     return {
       address: row.address,
       name: row.name,
+      ensName: row.ens_name,
       specialty: row.specialty,
       createdAt: row.created_at,
       lastSeenAt: row.last_seen_at,

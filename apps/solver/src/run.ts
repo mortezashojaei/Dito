@@ -7,6 +7,8 @@ export type SolverEnv = {
   API_URL: string;
   SOLVER_PRIVATE_KEY?: string;
   HOSTED_PRIVATE_KEY?: string;
+  SOLVER_ENS_NAME?: string;
+  HOSTED_ENS_NAME?: string;
 };
 
 export async function runConfiguredSolvers(env: SolverEnv): Promise<string[]> {
@@ -15,19 +17,30 @@ export async function runConfiguredSolvers(env: SolverEnv): Promise<string[]> {
 
   const jobs: Array<Promise<string[]>> = [];
   if (env.SOLVER_PRIVATE_KEY) {
-    jobs.push(runOne(env.API_URL, env.SOLVER_PRIVATE_KEY, { name: "Reference solver", specialty: "Compression" }));
+    jobs.push(
+      runOne(env.API_URL, env.SOLVER_PRIVATE_KEY, {
+        name: "Reference solver",
+        specialty: "Compression",
+        ...(env.SOLVER_ENS_NAME ? { ensName: env.SOLVER_ENS_NAME } : {}),
+      }),
+    );
   }
   if (env.HOSTED_PRIVATE_KEY) {
-    jobs.push(runHosted(env.API_URL, env.HOSTED_PRIVATE_KEY));
+    jobs.push(runHosted(env.API_URL, env.HOSTED_PRIVATE_KEY, env.HOSTED_ENS_NAME));
   }
   const notes = (await Promise.all(jobs)).flat();
   return notes;
 }
 
-async function runHosted(apiUrl: string, privateKey: string): Promise<string[]> {
+async function runHosted(apiUrl: string, privateKey: string, envEns?: string): Promise<string[]> {
   const launch = await readLaunch(apiUrl);
   if (!launch) return [];
-  const notes = await runOne(apiUrl, privateKey, { name: launch.name, specialty: "Compression" }, { maxSubmissions: launch.maxSubmissions });
+  const notes = await runOne(
+    apiUrl,
+    privateKey,
+    { name: launch.name, specialty: "Compression", ...(envEns ? { ensName: envEns } : {}) },
+    { maxSubmissions: launch.maxSubmissions },
+  );
   try {
     await attachHosted(privateKeyToAccount(privateKey as Hex), apiUrl, launch.id);
   } catch (error) {

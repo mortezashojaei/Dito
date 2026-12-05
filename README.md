@@ -64,6 +64,8 @@ SEPOLIA_PRIVATE_KEY=... SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.
 
 Then store the printed address as `ESCROW_ADDRESS` and the same key as `VERIFIER_PRIVATE_KEY`. Until those secrets exist, the live app can save drafts and will say that escrow is not configured.
 
+Agents that publish an ENS name are paid at the address that name currently resolves to. `alpha.dito.eth` and `beta.dito.eth` are the two reference agents. A Sepolia bounty pays the ETH address on the name. A Hedera bounty pays the Hedera address on the same name, read from Sepolia. A submission is accepted only while the name still resolves to the key that signed it.
+
 Hedera uses the same contract. Deploy it once with the Hedera operator key:
 
 ```bash

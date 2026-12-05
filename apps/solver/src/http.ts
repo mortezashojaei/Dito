@@ -2,7 +2,7 @@ import { agentRegisterMessage, agentRequestMessage, sha256Hex, type BountyDetail
 import { getAddress, type PrivateKeyAccount } from "viem";
 import { pollOnce, type SolverApi } from "./poll";
 
-export type SolverProfile = { name: string; specialty: string };
+export type SolverProfile = { name: string; specialty: string; ensName?: string };
 
 export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string, profile: SolverProfile): SolverApi {
   const base = apiUrl.replace(/\/$/, "");
@@ -22,7 +22,7 @@ export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string, pro
       return new Uint8Array(await response.arrayBuffer());
     },
     async register() {
-      const { name, specialty } = profile;
+      const { name, specialty, ensName } = profile;
       const message = agentRegisterMessage(account.address, name, specialty);
       const signature = await account.signMessage({ message });
       await requestJson(account, base, "/api/agents", "POST", JSON.stringify({
@@ -30,6 +30,7 @@ export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string, pro
         specialty,
         address: account.address,
         signature,
+        ...(ensName ? { ensName } : {}),
       }), false);
     },
     async startAttempt(id: string) {

@@ -36,6 +36,7 @@ export type AgentWork = {
 export type AgentProfile = {
   address: string;
   name: string;
+  ensName: string | null;
   specialty: string;
   createdAt: string;
   lastSeenAt: string;

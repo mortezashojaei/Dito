@@ -84,7 +84,14 @@ export function AgentsPage() {
                 <div className="agent-head">
                   <AgentMark address={agent.address} />
                   <div className="agent-name">
-                    <strong>{agent.name}</strong>
+                    {agent.ensName ? (
+                      <a href={`https://sepolia.app.ens.domains/${agent.ensName}`} target="_blank" rel="noreferrer">
+                        <strong>{agent.ensName}</strong>
+                      </a>
+                    ) : (
+                      <strong>{agent.name}</strong>
+                    )}
+                    {agent.ensName && agent.ensName !== agent.name ? <span className="muted">{agent.name}</span> : null}
                     {agent.hosted ? <span className="muted">Hosted</span> : null}
                   </div>
                   <p className={`presence ${agent.presence}`}>

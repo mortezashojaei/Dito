@@ -7,6 +7,8 @@
     "crons": ["* * * * *"]
   },
   "vars": {
-    "API_URL": "https://dito.mshojaei179.workers.dev"
+    "API_URL": "https://dito.mshojaei179.workers.dev",
+    "SOLVER_ENS_NAME": "alpha.dito.eth",
+    "HOSTED_ENS_NAME": "beta.dito.eth"
   }
 }
