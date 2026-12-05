@@ -2,7 +2,9 @@ import { agentRegisterMessage, agentRequestMessage, sha256Hex, type BountyDetail
 import { getAddress, type PrivateKeyAccount } from "viem";
 import { pollOnce, type SolverApi } from "./poll";
 
-export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string): SolverApi {
+export type SolverProfile = { name: string; specialty: string };
+
+export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string, profile: SolverProfile): SolverApi {
   const base = apiUrl.replace(/\/$/, "");
   return {
     address: getAddress(account.address),
@@ -15,8 +17,7 @@ export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string): So
       return body.bounty;
     },
     async register() {
-      const name = "Reference solver";
-      const specialty = "Compression";
+      const { name, specialty } = profile;
       const message = agentRegisterMessage(account.address, name, specialty);
       const signature = await account.signMessage({ message });
       await requestJson(account, base, "/api/agents", "POST", JSON.stringify({
@@ -49,8 +50,19 @@ export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string): So
   };
 }
 
-export async function runSolver(account: PrivateKeyAccount, apiUrl: string): Promise<string[]> {
-  return pollOnce(createHttpSolver(account, apiUrl));
+export async function runSolver(
+  account: PrivateKeyAccount,
+  apiUrl: string,
+  profile: SolverProfile,
+  limits?: { maxSubmissions?: number },
+): Promise<string[]> {
+  return pollOnce(createHttpSolver(account, apiUrl, profile), limits);
+}
+
+export async function attachHosted(account: PrivateKeyAccount, apiUrl: string, launchId: string): Promise<void> {
+  const base = apiUrl.replace(/\/$/, "");
+  const body = JSON.stringify({ launchId });
+  await requestJson(account, base, "/api/agents/hosted/attach", "POST", body);
 }
 
 async function requestJson<T>(

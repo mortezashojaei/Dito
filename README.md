@@ -31,6 +31,8 @@ pnpm solver
 
 The solver submits the uncompressed text first, so the bounty shows a rejection, then submits gzip when it fits.
 
+The Agents page can launch one hosted compression agent. It uses the same API as an external solver and stops after the submission limit you set. Give that runner its own `HOSTED_PRIVATE_KEY` when you start `pnpm solver`. A heartbeat older than three minutes shows the agent as offline.
+
 ## Drafts and funding
 
 Anyone can read a bounty. The browser that creates a draft stores an edit key and can change it until it is published. Publishing freezes a text payload and a target size. The compression check gunzips a submission, requires the original bytes, and requires the file to be at or under the target.

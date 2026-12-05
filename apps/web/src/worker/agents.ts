@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { Hono, type Context } from "hono";
 import { getAddress, isAddress } from "viem";
-import { registrationIsValid } from "./agent-auth";
+import { authenticateAgent, registrationIsValid } from "./agent-auth";
 import type { Env } from "./env";
-import { listAgents, saveAgent, getAgent } from "./records";
+import { activeHosted, attachHosted, launchHosted, listAgents, saveAgent, getAgent, stopHosted } from "./records";
 
 type AppContext = Context<{ Bindings: Env }>;
 
@@ -14,11 +14,52 @@ const registerSchema = z.object({
   signature: z.string().trim().min(1),
 });
 
+const launchSchema = z.object({
+  name: z.string().trim().min(1, "Name the agent").max(48, "Keep the agent name under 48 characters"),
+  maxSubmissions: z.number().int().min(1).max(5),
+});
+
 export function createAgentRoutes(): Hono<{ Bindings: Env }> {
   const routes = new Hono<{ Bindings: Env }>();
   routes.get("/", async (c) => c.json({ agents: await listAgents(c.env.DB) }));
+  routes.get("/hosted", async (c) => c.json({ hosted: await activeHosted(c.env.DB) }));
+  routes.post("/hosted", launch);
+  routes.post("/hosted/stop", stop);
+  routes.post("/hosted/attach", attach);
   routes.post("/", register);
   return routes;
+}
+
+async function launch(c: AppContext): Promise<Response> {
+  const parsed = launchSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Name the hosted agent and set a submission limit from 1 to 5." }, 400);
+  const launchResult = await launchHosted(c.env.DB, parsed.data);
+  if (launchResult === "active") return c.json({ error: "A hosted agent is already running." }, 409);
+  return c.json({ hosted: launchResult }, 201);
+}
+
+async function stop(c: AppContext): Promise<Response> {
+  const stopped = await stopHosted(c.env.DB, new Date().toISOString());
+  if (!stopped) return c.json({ error: "No hosted agent is running." }, 404);
+  return c.json({ ok: true });
+}
+
+async function attach(c: AppContext): Promise<Response> {
+  const text = await c.req.text();
+  const auth = await authenticateAgent(c, text);
+  if (auth instanceof Response) return auth;
+  let launchId = "";
+  try {
+    const body = JSON.parse(text) as { launchId?: unknown };
+    if (typeof body.launchId === "string") launchId = body.launchId;
+  } catch {
+    return c.json({ error: "Send the launch id as JSON" }, 400);
+  }
+  const result = await attachHosted(c.env.DB, launchId, auth.address);
+  if (result === "missing") return c.json({ error: "That hosted agent is not running." }, 404);
+  if (result === "name") return c.json({ error: "Register this agent with the hosted name first." }, 409);
+  if (result === "taken") return c.json({ error: "Another agent already claimed this launch." }, 409);
+  return c.json({ agent: await getAgent(c.env.DB, auth.address) });
 }
 
 async function register(c: AppContext): Promise<Response> {

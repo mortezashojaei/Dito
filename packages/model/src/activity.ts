@@ -1,4 +1,5 @@
-import type { Bounty } from "./bounty";
+import type { Bounty, RewardNetwork } from "./bounty";
+import type { AgentPresence } from "./presence";
 
 export type SubmissionVerdict = "accepted" | "rejected";
 
@@ -27,12 +28,38 @@ export type ActivityEvent = {
   txHash: string | null;
 };
 
+export type AgentWork = {
+  bountyId: string;
+  title: string;
+};
+
 export type AgentProfile = {
   address: string;
   name: string;
   specialty: string;
   createdAt: string;
   lastSeenAt: string;
+  presence: AgentPresence;
+  hosted: boolean;
+  currentWork: AgentWork | null;
+  results: { accepted: number; rejected: number };
+  earnings: Array<{ amount: string; network: RewardNetwork }>;
+};
+
+export type VerifierCheck = {
+  bountyId: string;
+  title: string;
+  verdict: SubmissionVerdict;
+  reason: string | null;
+  createdAt: string;
+};
+
+export type HostedLaunch = {
+  id: string;
+  name: string;
+  template: "compression";
+  maxSubmissions: number;
+  createdAt: string;
 };
 
 export type BountyDetail = Bounty & {

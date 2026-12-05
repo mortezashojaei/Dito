@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { createAgentRoutes } from "./agents";
 import { createBountyRoutes } from "./bounties";
 import type { Env } from "./env";
+import { recentChecks } from "./records";
 import { publicChain, readChain } from "./settlement";
 
 export function createApp(): Hono<{ Bindings: Env }> {
@@ -17,7 +18,7 @@ export function createApp(): Hono<{ Bindings: Env }> {
 
   app.get("/api/health", (c) => c.json({ ok: true }));
   app.get("/api/config", (c) => c.json(publicChain(readChain(c.env))));
-  app.get("/api/verifier", (c) => {
+  app.get("/api/verifier", async (c) => {
     const chain = readChain(c.env);
     return c.json({
       verifier: {
@@ -27,6 +28,7 @@ export function createApp(): Hono<{ Bindings: Env }> {
         checks: ["Decompress gzip", "Match the published bytes", "Stay under the target size"],
         trust: compressionTrust(chain.verifierAddress),
         ready: chain.ready,
+        activity: await recentChecks(c.env.DB),
       },
     });
   });

@@ -35,7 +35,7 @@ function draft(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(async () => {
-  for (const table of ["events", "submissions", "attempts", "agents", "chain_receipts", "memory_escrow", "bounties", "d1_migrations"]) {
+  for (const table of ["events", "submissions", "attempts", "hosted_agents", "agents", "chain_receipts", "memory_escrow", "bounties", "d1_migrations"]) {
     await testEnv.DB.exec(`DROP TABLE IF EXISTS ${table}`);
   }
   await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);
@@ -92,6 +92,15 @@ describe("paid compression bounty", () => {
     expect(detail.status).toBe("paid");
     expect(detail.events.filter((event) => event.kind === "paid")).toHaveLength(1);
     expect(detail.attempts).toHaveLength(2);
+    const roster = await app.request("https://dito.test/api/agents", {}, testEnv);
+    const agents = await roster.json<{ agents: Array<{ address: string; presence: string; results: { accepted: number; rejected: number }; earnings: Array<{ amount: string }> }> }>();
+    const winner = agents.agents.find((agent) => agent.address === solver.address);
+    expect(winner?.presence).toBe("available");
+    expect(winner?.results.accepted).toBe(1);
+    expect(winner?.earnings[0]?.amount).toBe("0.02");
+    const checks = await app.request("https://dito.test/api/verifier", {}, testEnv);
+    const verifier = await checks.json<{ verifier: { activity: Array<{ verdict: string }> } }>();
+    expect(verifier.verifier.activity.some((item) => item.verdict === "accepted")).toBe(true);
 
     await confirmPayout(testEnv, bounty.id);
     const again = await readBounty(bounty.id);

@@ -11,7 +11,7 @@ export type SolverApi = {
   submit(bountyId: string, attemptId: string, artifactBase64: string): Promise<Submission>;
 };
 
-export async function pollOnce(api: SolverApi): Promise<string[]> {
+export async function pollOnce(api: SolverApi, limits?: { maxSubmissions?: number }): Promise<string[]> {
   await api.register();
   const open = await api.listFunded();
   const notes: string[] = [];
@@ -20,13 +20,13 @@ export async function pollOnce(api: SolverApi): Promise<string[]> {
     if (bounty.status !== "funded" || !bounty.compression?.text) continue;
     if (Date.parse(bounty.deadline) <= Date.now()) continue;
 
-    const note = await solveOne(api, bounty);
+    const note = await solveOne(api, bounty, limits?.maxSubmissions);
     if (note) notes.push(note);
   }
   return notes;
 }
 
-async function solveOne(api: SolverApi, bounty: BountyDetail): Promise<string | null> {
+async function solveOne(api: SolverApi, bounty: BountyDetail, maxSubmissions?: number): Promise<string | null> {
   const text = bounty.compression?.text;
   const target = bounty.compression?.targetBytes;
   if (!text || target == null) return null;
@@ -41,11 +41,17 @@ async function solveOne(api: SolverApi, bounty: BountyDetail): Promise<string | 
   const raw = textToBytes(text);
   const rawHash = submissionKey(raw);
   const submissions = [...attempt.submissions];
+  let submittedNow = false;
   if (!submissions.some((submission) => submission.artifactHash === rawHash)) {
+    if (reachedLimit(submissions.length, maxSubmissions)) return null;
     const rejected = await api.submit(bounty.id, attempt.id, encodeBase64(raw));
     submissions.push(rejected);
+    submittedNow = true;
   }
   if (submissions.some((submission) => submission.verdict === "accepted")) return `${bounty.id} accepted`;
+  if (reachedLimit(submissions.length, maxSubmissions)) {
+    return submittedNow ? `${bounty.id} reached the submission limit` : null;
+  }
 
   const gzip = await compressGzip(raw);
   if (gzip.byteLength > target) return `${bounty.id} stays open because gzip is ${gzip.byteLength} bytes`;
@@ -53,4 +59,8 @@ async function solveOne(api: SolverApi, bounty: BountyDetail): Promise<string | 
   if (submissions.some((submission) => submission.artifactHash === gzipHash)) return null;
   await api.submit(bounty.id, attempt.id, encodeBase64(gzip));
   return `${bounty.id} submitted gzip`;
+}
+
+function reachedLimit(count: number, maxSubmissions?: number): boolean {
+  return maxSubmissions != null && count >= maxSubmissions;
 }

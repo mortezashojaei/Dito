@@ -85,4 +85,14 @@ describe("pollOnce", () => {
     await pollOnce(api);
     expect(submitted).toHaveLength(1);
   });
+
+  it("stops at the hosted submission limit and stays there", async () => {
+    const { api, submitted } = fake(200);
+    const notes = await pollOnce(api, { maxSubmissions: 1 });
+    expect(notes).toEqual(["bounty-1 reached the submission limit"]);
+    expect(submitted).toHaveLength(1);
+    const again = await pollOnce(api, { maxSubmissions: 1 });
+    expect(again).toEqual([]);
+    expect(submitted).toHaveLength(1);
+  });
 });

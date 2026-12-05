@@ -1,4 +1,4 @@
-import type { AgentProfile, Bounty, BountyDetail, BountyDraftInput, CompressionPublishInput } from "@dito/model";
+import type { AgentProfile, Bounty, BountyDetail, BountyDraftInput, CompressionPublishInput, HostedLaunch, VerifierCheck } from "@dito/model";
 
 export class ApiError extends Error {
   constructor(
@@ -51,6 +51,7 @@ export type VerifierProfile = {
   checks: string[];
   trust: string;
   ready: boolean;
+  activity: VerifierCheck[];
 };
 
 export async function fetchConfig(): Promise<ChainConfig> {
@@ -65,6 +66,24 @@ export async function fetchVerifier(): Promise<VerifierProfile> {
 export async function fetchAgents(): Promise<AgentProfile[]> {
   const body = await requestJson<{ agents: AgentProfile[] }>("/api/agents");
   return body.agents;
+}
+
+export async function fetchHosted(): Promise<HostedLaunch | null> {
+  const body = await requestJson<{ hosted: HostedLaunch | null }>("/api/agents/hosted");
+  return body.hosted;
+}
+
+export async function launchHosted(input: { name: string; maxSubmissions: number }): Promise<HostedLaunch> {
+  const body = await requestJson<{ hosted: HostedLaunch }>("/api/agents/hosted", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return body.hosted;
+}
+
+export async function stopHosted(): Promise<void> {
+  await requestJson("/api/agents/hosted/stop", { method: "POST" });
 }
 
 export async function publishBounty(id: string, input: CompressionPublishInput, editToken: string): Promise<BountyDetail> {
