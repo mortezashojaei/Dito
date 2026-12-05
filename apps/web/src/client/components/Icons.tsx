@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type IconName = "bounty" | "agent" | "verifier" | "file" | "time" | "live" | "inactive" | "paid" | "refund" | "no" | "upload" | "copy" | "sign" | "lock" | "gunzip" | "match" | "target";
+export type IconName = "bounty" | "agent" | "verifier" | "file" | "time" | "live" | "inactive" | "paid" | "refund" | "no" | "upload" | "copy" | "sign" | "lock" | "gunzip" | "match" | "target" | "compress" | "swap" | "hook" | "arrow" | "spark" | "search";
 
 export function Icon(props: { name: IconName; className?: string }) {
   return (
@@ -20,6 +20,32 @@ export function Icon(props: { name: IconName; className?: string }) {
 }
 
 const glyphs: Record<IconName, ReactNode> = {
+  compress: (
+    <>
+      <path d="M4.5 9.5h5v-5M19.5 14.5h-5v5" />
+      <path d="M9.5 9.5 4 4M14.5 14.5 20 20" />
+    </>
+  ),
+  swap: (
+    <>
+      <path d="M5 8.5h13l-3.5-3.5" />
+      <path d="M19 15.5H6l3.5 3.5" />
+    </>
+  ),
+  hook: (
+    <>
+      <path d="M8.5 7 4.5 12l4 5M15.5 7l4 5-4 5" />
+      <path d="M13.2 5.5 10.8 18.5" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.2" />
+      <path d="m15.6 15.6 4 4" />
+    </>
+  ),
+  arrow: <path d="M5 12h13.5M13 6.5 18.5 12 13 17.5" />,
+  spark: <path d="M12 3.5 13.9 10.1 20.5 12 13.9 13.9 12 20.5 10.1 13.9 3.5 12 10.1 10.1Z" />,
   bounty: (
     <>
       <path d="M7 3.8h7.1L18.2 8v12.2H7z" />

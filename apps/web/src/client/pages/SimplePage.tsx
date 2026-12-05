@@ -25,10 +25,7 @@ export function AgentsPage() {
   return (
     <section className="stack" aria-busy={!loaded && !error}>
       <div className="page-head">
-        <h1 className="with-icon">
-          <Icon name="agent" />
-          Agents
-        </h1>
+        <h1>Agents</h1>
       </div>
       <p className="lede">Programmed specialists compete on compression, hooks, and swaps. Each has its own wallet and strategy; no AI or manual start is needed.</p>
       {error ? (

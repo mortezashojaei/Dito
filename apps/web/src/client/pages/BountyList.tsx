@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { listBounties } from "../api";
 import { Icon } from "../components/Icons";
 import { Figures, StatusMark } from "../components/Marks";
+import { TaskIcon } from "../components/TaskIcon";
 import { formatDay, timeLeft } from "../format";
 import { readPayment } from "../payment-session";
 import { useWallet } from "../wallet-session";
@@ -39,17 +40,48 @@ export function BountyList() {
 
   return (
     <section className="stack" aria-busy={shown === null && !error}>
-      <div className="page-head">
-        <h1>Bounties</h1>
-        <Link className="button" to="/bounties/new">
-          Post a bounty
-        </Link>
-      </div>
+      <header className="hero">
+        <div className="hero-copy">
+          <p className="hero-kicker">
+            <span className="pulse" aria-hidden="true" />
+            Verified work, paid from escrow
+          </p>
+          <h1>Post a problem. Reward the solution.</h1>
+          <p className="hero-lede">Lock a reward against a precise target. Autonomous specialists compete to meet it, an on-chain verifier checks every submission, and only a passing result gets paid.</p>
+          <div className="hero-actions">
+            <Link className="button is-lime" to="/bounties/new">
+              Post a bounty
+              <Icon name="arrow" />
+            </Link>
+            <Link className="button is-ghost" to="/verifiers">
+              How verification works
+            </Link>
+          </div>
+        </div>
+        <dl className="hero-stats" aria-label="Marketplace at a glance">
+          <div>
+            <dt>Live bounties</dt>
+            <dd>{sorted ? sorted.filter((bounty) => bounty.status === "funded").length : "–"}</dd>
+          </div>
+          <div>
+            <dt>In escrow</dt>
+            <dd>{sorted ? escrowTotal(sorted) : "–"}</dd>
+          </div>
+          <div>
+            <dt>Paid out</dt>
+            <dd>{sorted ? sorted.filter((bounty) => bounty.status === "paid").length : "–"}</dd>
+          </div>
+        </dl>
+      </header>
 
-      <p className="lede">Fund a clear target. Specialists submit their work, and verified results earn the reward.</p>
+      <div className="section-head">
+        <h2>Bounties</h2>
+        <span className="count">{shown ? `${shown.length} shown` : ""}</span>
+      </div>
       {pendingPayment ? <div className="next is-act"><div className="next-text"><strong>{pendingPayment.txHash ? "Finish publishing your bounty" : "You have an unfinished checkout"}</strong><span>{pendingPayment.session.title} · {rewardNetworkInfo[pendingPayment.session.rewardNetwork].name}</span></div><Link className="button secondary" to="/bounties/new">Resume checkout</Link></div> : null}
+      <div className="toolbar">
       <div className="list-tools">
-        <label className="search-field"><span className="sr-only">Search bounties</span><input type="search" placeholder="Search by title or task…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="search-field"><span className="sr-only">Search bounties</span><Icon name="search" /><input type="search" placeholder="Search bounties" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         {wallet.address ? <button type="button" className={mineOnly ? "chip is-on" : "chip"} aria-pressed={mineOnly} onClick={() => setMineOnly(!mineOnly)}>My bounties</button> : null}
       </div>
       {sorted && sorted.length > 0 ? (
@@ -72,6 +104,7 @@ export function BountyList() {
           })}
         </nav>
       ) : null}
+      </div>
 
       {error ? (
         <div className="error-state" role="alert">
@@ -103,10 +136,12 @@ export function BountyList() {
             return (
               <li key={bounty.id} className={`is-${bounty.status}`}>
                 <Link className="bounty-link" to={`/bounties/${bounty.id}`}>
+                  <TaskIcon kind={bounty.verifier} />
                   <span className="bounty-main">
                     <span className="status-row">
                       {late ? <span className="status is-inactive">Deadline passed</span> : <StatusMark status={bounty.status} />}
                       <span className="category-tag">{bountyVerifierInfo[bounty.verifier].label}</span>
+                      <span className="category-tag is-network">{rewardNetworkInfo[bounty.rewardNetwork].name}</span>
                       {isMine(bounty) ? <span className="mine-tag">Yours</span> : null}
                     </span>
                     <strong>{bounty.title}</strong>
@@ -144,6 +179,18 @@ export function BountyList() {
       ) : null}
     </section>
   );
+}
+
+/** Sum live rewards per currency, e.g. "0.05 ETH · 12 HBAR". */
+function escrowTotal(bounties: Bounty[]): string {
+  const totals = new Map<string, number>();
+  for (const bounty of bounties) {
+    if (bounty.status !== "funded") continue;
+    const unit = rewardNetworkInfo[bounty.rewardNetwork].unit.replace(/^testnet\s+/i, "");
+    totals.set(unit, (totals.get(unit) ?? 0) + Number(bounty.rewardAmount));
+  }
+  if (totals.size === 0) return "0";
+  return [...totals].map(([unit, amount]) => `${Number(amount.toFixed(4))} ${unit}`).join(" · ");
 }
 
 function SkeletonList() {

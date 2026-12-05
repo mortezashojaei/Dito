@@ -15,6 +15,7 @@ import { type DragEvent, type FormEvent, useEffect, useRef, useState } from "rea
 import { Link, useNavigate } from "react-router";
 import { ApiError, preparePayment, fetchPaymentSession, payAndPublish } from "../api";
 import { Icon } from "../components/Icons";
+import { TaskIcon } from "../components/TaskIcon";
 import { TransactionLink } from "../components/TransactionLink";
 import { Figures } from "../components/Marks";
 import { saveOwnerToken } from "../owner-token";
@@ -339,9 +340,7 @@ export function BountyForm() {
                   checked={state.verifier === kind}
                   onChange={() => chooseVerifier(kind)}
                 />
-                <span className="tile-icon">
-                  <Icon name="verifier" />
-                </span>
+                <TaskIcon kind={kind} />
                 <span className="tile-text">
                   <strong>{bountyVerifierInfo[kind].label}</strong>
                   <span>{bountyVerifierInfo[kind].line}</span>

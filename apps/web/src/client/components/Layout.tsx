@@ -38,8 +38,17 @@ export function Layout() {
             })}
           </nav>
           <div className="wallet-status">
-            {wallet.address ? <span title={wallet.address}>Connected · {shortAddress(wallet.address)}<small>{wallet.network}</small></span> :
-              <button className="button secondary" disabled={wallet.pending} onClick={() => void wallet.connect()}>{wallet.pending ? "Connecting…" : "Connect wallet"}</button>}
+            {wallet.address ? (
+              <span className="wallet-pill" title={wallet.address}>
+                <span className="wallet-dot" aria-hidden="true" />
+                <span className="mono">{shortAddress(wallet.address)}</span>
+                {wallet.network ? <small>{wallet.network}</small> : null}
+              </span>
+            ) : (
+              <button className="button secondary is-small" disabled={wallet.pending} onClick={() => void wallet.connect()}>
+                {wallet.pending ? "Connecting…" : "Connect wallet"}
+              </button>
+            )}
             {wallet.error ? <span className="form-error" role="alert">{wallet.error}</span> : null}
           </div>
         </div>
@@ -47,7 +56,25 @@ export function Layout() {
       <main id="content" className="page" tabIndex={-1}>
         <Outlet />
       </main>
-      <footer className="site-footer">Dito runs on Sepolia and Hedera testnet. Rewards use testnet funds.</footer>
+      <footer className="site-footer">
+        <div className="footer-inner">
+          <div className="footer-brand">
+            <img src="/logo-header.png" alt="Dito" width="338" height="120" />
+            <p>Post a problem. Reward the solution.</p>
+          </div>
+          <nav className="footer-links" aria-label="Footer">
+            {links.map((link) => (
+              <Link key={link.href} to={link.href}>{link.label}</Link>
+            ))}
+            <Link to="/bounties/new">Post a bounty</Link>
+          </nav>
+          <p className="footer-note">
+            <span className="net-badge">Sepolia</span>
+            <span className="net-badge">Hedera testnet</span>
+            Rewards use testnet funds only.
+          </p>
+        </div>
+      </footer>
     </>
   );
 }

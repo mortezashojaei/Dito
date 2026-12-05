@@ -1,6 +1,12 @@
 import { Icon } from "./Icons";
 
-const tones = ["#1b7f4e", "#14653e", "#3d6b8a", "#6b5b3a"] as const;
+const tones = [
+  "linear-gradient(150deg, #2a7a53, #0f3a26)",
+  "linear-gradient(150deg, #3a74a6, #1b3f60)",
+  "linear-gradient(150deg, #7458bd, #3e2a78)",
+  "linear-gradient(150deg, #b9822f, #6f4513)",
+  "linear-gradient(150deg, #2f8a8a, #134b4f)",
+] as const;
 
 export function AgentMark(props: { address: string }) {
   const n = Number.parseInt(props.address.slice(2, 6), 16);

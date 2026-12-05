@@ -7,6 +7,7 @@ import { Icon } from "../components/Icons";
 import { Figures, shortAddress, StatusMark, type Figure } from "../components/Marks";
 import { submissionLabel } from "../submission-label";
 import { NextStep } from "../components/NextStep";
+import { TaskIcon } from "../components/TaskIcon";
 import { TransactionLink } from "../components/TransactionLink";
 import { Timeline } from "../components/Timeline";
 import { readOwnerToken } from "../owner-token";
@@ -124,6 +125,7 @@ export function BountyDetail() {
             <Link to="/">Bounties</Link>
           </p>
           <div className="status-row">
+            <TaskIcon kind={bounty.verifier} size="sm" />
             {bounty.status === "funded" && Date.parse(bounty.deadline) <= Date.now() ? <span className="status is-inactive">Deadline passed</span> : <StatusMark status={bounty.status} />}
             {local ? <span className="local-tag">Local</span> : null}
             {mine ? <span className="mine-tag">Yours</span> : null}
@@ -142,7 +144,8 @@ export function BountyDetail() {
 
       <NextStep key={bounty.id} bounty={bounty} config={config} onChange={setBounty} />
 
-      <section className="job">
+      <section className="job" aria-label="Task">
+        <p className="eyebrow">The task · {bountyVerifierInfo[bounty.verifier].label}</p>
         {bounty.task && bounty.verifier === "compression" ? (
           <>
             <a className="file-name" href={`/api/bounties/${bounty.id}/file`} download>
