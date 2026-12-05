@@ -112,7 +112,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
 
   if (loadError) {
     return (
-      <section className="card error-state stack" role="alert">
+      <section className="error-state" role="alert">
         <h1>Edit bounty</h1>
         <p>{loadError}</p>
         <Link className="button secondary" to="/">
@@ -124,7 +124,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
 
   if (!canEdit) {
     return (
-      <section className="card stack">
+      <section className="empty-panel">
         <h1>Edit bounty</h1>
         <p>This draft can be edited in the browser that created it.</p>
         <Link className="button secondary" to={`/bounties/${id}`}>
@@ -137,10 +137,11 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
   const trust = verifierKindInfo[state.verifierKind].trust;
 
   return (
-    <form className="stack form" onSubmit={handleSubmit} noValidate>
-      <div className="stack tight">
+    <form className="sheet" onSubmit={handleSubmit} noValidate>
+      <div className="sheet-head">
+        <p className="eyebrow">Unfunded draft</p>
         <h1>{props.mode === "create" ? "New bounty" : "Edit bounty"}</h1>
-        <p className="muted">This stays an unfunded draft until it is funded.</p>
+        <p className="lede">Describe the problem, the reward, and who checks the solution. Nothing is collected yet.</p>
       </div>
       {formError ? (
         <p className="form-error" role="alert">
@@ -148,94 +149,102 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
         </p>
       ) : null}
 
-      <Field label="Title" name="title" error={fieldError.title}>
-        <input value={state.title} maxLength={120} onChange={(event) => update("title", event.target.value)} />
-      </Field>
-      <Field label="Requirements" name="requirements" error={fieldError.requirements}>
-        <textarea
-          value={state.requirements}
-          maxLength={8000}
-          onChange={(event) => update("requirements", event.target.value)}
-        />
-      </Field>
-      <Field
-        label="Inputs"
-        name="inputs"
-        hint="What the solver receives."
-        error={fieldError.inputs}
-      >
-        <textarea value={state.inputs} maxLength={8000} onChange={(event) => update("inputs", event.target.value)} />
-      </Field>
-      <Field label="Acceptance criteria" name="acceptanceCriteria" error={fieldError.acceptanceCriteria}>
-        <textarea
-          value={state.acceptanceCriteria}
-          maxLength={8000}
-          onChange={(event) => update("acceptanceCriteria", event.target.value)}
-        />
-      </Field>
+      <div className="sheet-body">
+        <fieldset className="sheet-section problem">
+          <legend>The problem</legend>
+          <Field label="Title" name="title" error={fieldError.title}>
+            <input value={state.title} maxLength={120} onChange={(event) => update("title", event.target.value)} />
+          </Field>
+          <Field label="Requirements" name="requirements" error={fieldError.requirements}>
+            <textarea
+              value={state.requirements}
+              maxLength={8000}
+              onChange={(event) => update("requirements", event.target.value)}
+            />
+          </Field>
+          <Field label="Inputs" name="inputs" hint="What the solver receives." error={fieldError.inputs}>
+            <textarea value={state.inputs} maxLength={8000} onChange={(event) => update("inputs", event.target.value)} />
+          </Field>
+          <Field label="Acceptance criteria" name="acceptanceCriteria" error={fieldError.acceptanceCriteria}>
+            <textarea
+              value={state.acceptanceCriteria}
+              maxLength={8000}
+              onChange={(event) => update("acceptanceCriteria", event.target.value)}
+            />
+          </Field>
+        </fieldset>
 
-      <div className="split">
-        <Field label="Reward" name="rewardAmount" hint="Native testnet currency. Not collected yet." error={fieldError.rewardAmount}>
-          <input
-            value={state.rewardAmount}
-            inputMode="decimal"
-            placeholder="0.05"
-            onChange={(event) => update("rewardAmount", event.target.value)}
-          />
-        </Field>
-        <Field label="Network" name="rewardNetwork" error={fieldError.rewardNetwork}>
-          <select
-            value={state.rewardNetwork}
-            onChange={(event) => update("rewardNetwork", event.target.value as RewardNetwork)}
-          >
-            {rewardNetworks.map((network) => (
-              <option key={network} value={network}>
-                {rewardNetworkInfo[network].name} — {rewardNetworkInfo[network].unit}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div>
+          <fieldset className="sheet-section">
+            <legend>Reward and deadline</legend>
+            <Field
+              label="Reward"
+              name="rewardAmount"
+              hint="Native testnet currency. Not collected yet."
+              error={fieldError.rewardAmount}
+            >
+              <input
+                value={state.rewardAmount}
+                inputMode="decimal"
+                placeholder="0.05"
+                onChange={(event) => update("rewardAmount", event.target.value)}
+              />
+            </Field>
+            <Field label="Network" name="rewardNetwork" error={fieldError.rewardNetwork}>
+              <select
+                value={state.rewardNetwork}
+                onChange={(event) => update("rewardNetwork", event.target.value as RewardNetwork)}
+              >
+                {rewardNetworks.map((network) => (
+                  <option key={network} value={network}>
+                    {rewardNetworkInfo[network].name} — {rewardNetworkInfo[network].unit}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Deadline" name="deadline" error={fieldError.deadline}>
+              <input
+                type="datetime-local"
+                value={state.deadline}
+                onChange={(event) => update("deadline", event.target.value)}
+              />
+            </Field>
+          </fieldset>
+
+          <fieldset className="sheet-section verifier">
+            <legend>Verifier</legend>
+            <Field label="Type" name="verifierKind" error={fieldError["verifier.kind"]}>
+              <select
+                value={state.verifierKind}
+                onChange={(event) => update("verifierKind", event.target.value as VerifierKind)}
+              >
+                {verifierKinds.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {verifierKindInfo[kind].label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Verifier name" name="verifierName" error={fieldError["verifier.name"]}>
+              <input
+                value={state.verifierName}
+                maxLength={120}
+                onChange={(event) => update("verifierName", event.target.value)}
+              />
+            </Field>
+            <Field label="Verifier details" name="verifierDetails" error={fieldError["verifier.details"]}>
+              <textarea
+                value={state.verifierDetails}
+                maxLength={4000}
+                onChange={(event) => update("verifierDetails", event.target.value)}
+              />
+            </Field>
+            <p className="callout">{trust}</p>
+          </fieldset>
+        </div>
       </div>
 
-      <div className="split">
-        <Field label="Verifier" name="verifierKind" error={fieldError["verifier.kind"]}>
-          <select
-            value={state.verifierKind}
-            onChange={(event) => update("verifierKind", event.target.value as VerifierKind)}
-          >
-            {verifierKinds.map((kind) => (
-              <option key={kind} value={kind}>
-                {verifierKindInfo[kind].label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Verifier name" name="verifierName" error={fieldError["verifier.name"]}>
-          <input
-            value={state.verifierName}
-            maxLength={120}
-            onChange={(event) => update("verifierName", event.target.value)}
-          />
-        </Field>
-      </div>
-      <Field label="Verifier details" name="verifierDetails" error={fieldError["verifier.details"]}>
-        <textarea
-          value={state.verifierDetails}
-          maxLength={4000}
-          onChange={(event) => update("verifierDetails", event.target.value)}
-        />
-      </Field>
-      <p className="trust">{trust}</p>
-
-      <Field label="Deadline" name="deadline" error={fieldError.deadline}>
-        <input
-          type="datetime-local"
-          value={state.deadline}
-          onChange={(event) => update("deadline", event.target.value)}
-        />
-      </Field>
-
-      <div className="form-actions">
+      <div className="sheet-actions">
         <button className="button" type="submit" disabled={saving}>
           {saving ? "Saving…" : "Save draft"}
         </button>

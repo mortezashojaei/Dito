@@ -15,19 +15,21 @@ export function Layout() {
         Skip to content
       </a>
       <header className="site-header">
-        <Link className="logo" to="/" aria-label="Dito">
-          <img src="/logo-header.png" alt="Dito" width="338" height="120" />
-        </Link>
-        <nav className="nav" aria-label="Primary">
-          {links.map((link) => {
-            const active = link.isActive(pathname);
-            return (
-              <Link key={link.href} to={link.href} aria-current={active ? "page" : undefined}>
-                {link.label}
-              </Link>
-            );
-          })}
-        </nav>
+        <div className="header-inner">
+          <Link className="logo" to="/" aria-label="Dito">
+            <img src="/logo-header.png" alt="" width="338" height="120" />
+          </Link>
+          <nav className="nav" aria-label="Primary">
+            {links.map((link) => {
+              const active = link.isActive(pathname);
+              return (
+                <Link key={link.href} to={link.href} aria-current={active ? "page" : undefined}>
+                  {link.label}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
       </header>
       <main id="content" className="page">
         <Outlet />

@@ -1,4 +1,4 @@
-import { formatReward, rewardNetworkInfo, verifierKindInfo, type Bounty } from "@dito/model";
+import { rewardNetworkInfo, verifierKindInfo, type Bounty } from "@dito/model";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, fetchBounty } from "../api";
@@ -41,7 +41,7 @@ export function BountyDetail() {
 
   if (error) {
     return (
-      <section className="card error-state stack" role="alert">
+      <section className="error-state" role="alert">
         <h1>Bounty</h1>
         <p>{error}</p>
         {error === "This bounty doesn't exist." ? (
@@ -60,59 +60,78 @@ export function BountyDetail() {
   if (!bounty) return <p className="muted">Loading bounty…</p>;
 
   const verifier = verifierKindInfo[bounty.verifier.kind];
+  const network = rewardNetworkInfo[bounty.rewardNetwork];
   const canEdit = Boolean(readEditToken(bounty.id));
 
   return (
     <article className="stack">
-      <p className="banner">Unfunded draft. Nothing has been published or paid.</p>
-      <div className="page-head">
-        <div className="stack tight">
-          <p className="chip">Unfunded</p>
-          <h1>{bounty.title}</h1>
-          <p className="reward">{formatReward(bounty.rewardAmount, bounty.rewardNetwork)}</p>
-          <p className="muted">{rewardNetworkInfo[bounty.rewardNetwork].name}</p>
-          <p>
-            Deadline <time dateTime={bounty.deadline}>{formatDeadline(bounty.deadline)}</time>
+      <div className="masthead">
+        <div className="stack" style={{ gap: "0.35rem" }}>
+          <p className="crumb">
+            <Link to="/">Bounties</Link>
           </p>
+          <p className="eyebrow">Unfunded draft</p>
+          <h1>{bounty.title}</h1>
+          <p className="muted">Nothing has been published or paid.</p>
         </div>
         {canEdit ? (
           <Link className="button secondary" to={`/bounties/${bounty.id}/edit`}>
             Edit draft
           </Link>
         ) : (
-          <p className="muted edit-note">This draft can be edited in the browser that created it.</p>
+          <p className="muted" style={{ maxWidth: "16rem" }}>
+            This draft can be edited in the browser that created it.
+          </p>
         )}
       </div>
 
-      <section className="card stack">
+      <dl className="facts">
         <div>
-          <h2>Requirements</h2>
-          <p className="prose">{bounty.requirements}</p>
+          <dt>Reward</dt>
+          <dd>
+            {bounty.rewardAmount} {network.unit}
+          </dd>
         </div>
         <div>
-          <h2>Inputs</h2>
-          <p className="prose">{bounty.inputs}</p>
+          <dt>Network</dt>
+          <dd>{network.name}</dd>
         </div>
         <div>
-          <h2>Acceptance criteria</h2>
-          <p className="prose">{bounty.acceptanceCriteria}</p>
+          <dt>Deadline</dt>
+          <dd>
+            <time dateTime={bounty.deadline}>{formatDeadline(bounty.deadline)}</time>
+          </dd>
         </div>
-      </section>
+      </dl>
 
-      <section className="card stack">
-        <div>
-          <h2>Verifier</h2>
-          <p className="muted">{verifier.label}</p>
-          <p className="verifier-name">{bounty.verifier.name}</p>
+      <div className="detail-grid">
+        <section className="brief">
+          <article>
+            <h2>Requirements</h2>
+            <p className="prose">{bounty.requirements}</p>
+          </article>
+          <article>
+            <h2>Inputs</h2>
+            <p className="prose">{bounty.inputs}</p>
+          </article>
+          <article>
+            <h2>Acceptance criteria</h2>
+            <p className="prose">{bounty.acceptanceCriteria}</p>
+          </article>
+        </section>
+
+        <aside className="side-card">
+          <div>
+            <h2>Verifier</h2>
+            <p className="muted">{verifier.label}</p>
+            <p className="verifier-name">{bounty.verifier.name}</p>
+          </div>
           <p className="prose">{bounty.verifier.details}</p>
-        </div>
-        <p className="trust">{verifier.trust}</p>
-      </section>
+          <p className="callout">{verifier.trust}</p>
+        </aside>
+      </div>
 
       <Timeline />
-      <p>
-        <Link to="/">Back to bounties</Link>
-      </p>
     </article>
   );
 }

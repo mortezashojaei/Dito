@@ -1,4 +1,4 @@
-import { formatReward, rewardNetworkInfo, type Bounty } from "@dito/model";
+import { rewardNetworkInfo, type Bounty } from "@dito/model";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, listBounties } from "../api";
@@ -32,12 +32,15 @@ export function BountyList() {
     setAttempt((value) => value + 1);
   }
 
+  const countLabel =
+    bounties === null ? "Loading drafts" : bounties.length === 1 ? "1 unfunded draft" : `${bounties.length} unfunded drafts`;
+
   return (
     <section className="stack">
       <div className="page-head">
-        <div>
+        <div className="stack" style={{ gap: "0.3rem" }}>
           <h1>Bounties</h1>
-          <p className="muted">Drafts stay unfunded until a later step. Anyone can read them.</p>
+          <p className="lede">{countLabel}. Anyone can read a draft. Funding comes later.</p>
         </div>
         <Link className="button" to="/bounties/new">
           New bounty
@@ -45,7 +48,7 @@ export function BountyList() {
       </div>
 
       {error ? (
-        <div className="card error-state" role="alert">
+        <div className="error-state" role="alert">
           <p>{error}</p>
           <button className="button secondary" type="button" onClick={handleRetry}>
             Try again
@@ -56,9 +59,10 @@ export function BountyList() {
       {!error && bounties === null ? <p className="muted">Loading bounties…</p> : null}
 
       {bounties && bounties.length === 0 ? (
-        <div className="empty card">
-          <p>No bounties yet.</p>
-          <p className="muted">Create a draft. Funding comes later.</p>
+        <div className="empty-panel">
+          <img className="mark" src="/favicon.png" alt="" width="56" height="56" />
+          <h2>No bounties yet</h2>
+          <p className="muted">Write the problem, the reward, and how a solution gets checked.</p>
           <Link className="button" to="/bounties/new">
             Create a bounty
           </Link>
@@ -66,23 +70,34 @@ export function BountyList() {
       ) : null}
 
       {bounties && bounties.length > 0 ? (
-        <ul className="bounty-list">
+        <ul className="ledger">
           {bounties.map((bounty) => (
             <li key={bounty.id}>
               <Link className="bounty-link" to={`/bounties/${bounty.id}`}>
-                <span className="chip">Unfunded</span>
                 <strong>{bounty.title}</strong>
-                <span className="reward">{formatReward(bounty.rewardAmount, bounty.rewardNetwork)}</span>
-                <span className="muted">
+                <span className="meta muted">
                   <time dateTime={bounty.deadline}>{formatDeadline(bounty.deadline)}</time>
                   {" · "}
                   {rewardNetworkInfo[bounty.rewardNetwork].name}
                 </span>
+                <span className="ledger-reward">
+                  <span className="amount">{bounty.rewardAmount}</span>
+                  <span className="unit">{rewardNetworkInfo[bounty.rewardNetwork].unit}</span>
+                </span>
+                <Chevron />
               </Link>
             </li>
           ))}
         </ul>
       ) : null}
     </section>
+  );
+}
+
+function Chevron() {
+  return (
+    <svg className="chevron" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
   );
 }
