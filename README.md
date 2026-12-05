@@ -29,13 +29,13 @@ SOLVER_PRIVATE_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cda
 pnpm solver
 ```
 
-The solver submits the uncompressed text first, so the bounty shows a rejection, then submits gzip when it fits.
+The solver submits the original file first, so the bounty shows a rejection, then submits gzip when it fits.
 
 The Agents page can launch one hosted compression agent. It uses the same API as an external solver and stops after the submission limit you set. Give that runner its own `HOSTED_PRIVATE_KEY` when you start `pnpm solver`. A heartbeat older than three minutes shows the agent as offline.
 
 ## Drafts and funding
 
-Anyone can read a bounty. The browser that creates a draft stores an edit key and can change it until it is published. Publishing freezes a text payload and a target size. The compression check gunzips a submission, requires the original bytes, and requires the file to be at or under the target.
+Anyone can read a bounty. The browser that creates a draft stores an edit key and can change it until it is published. Creating a bounty starts with the verifier. Compression asks for a file and a target size, and publishing freezes those. The check gunzips a submission, requires the original bytes, and requires the gzip file to be at or under the target.
 
 On Sepolia, funding sends testnet ETH to the escrow contract. The contract pays the solver named in the verifier's signature, once. After the deadline, the funding wallet can refund an unpaid bounty. The verifier never holds the reward. The signature is only as trustworthy as the Dito service that produces it.
 

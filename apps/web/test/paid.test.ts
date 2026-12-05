@@ -19,16 +19,12 @@ const text = "Dito ".repeat(80);
 function draft(overrides: Record<string, unknown> = {}) {
   return {
     title: "Compress the sample",
-    requirements: "Produce a smaller file that decompresses to the original bytes.",
-    inputs: "The text published with the bounty.",
-    acceptanceCriteria: "Gunzip the submission and match the original, under the target size.",
     rewardAmount: "0.02",
     rewardNetwork: "sepolia",
-    verifier: {
-      kind: "deterministic",
-      name: "Decompression check",
-      details: "Run the reference decoder and compare the bytes.",
-    },
+    verifier: "compression",
+    fileName: "sample.txt",
+    fileBase64: encodeBase64(textToBytes(text)),
+    targetBytes: 1000,
     deadline: new Date(Date.now() + 86_400_000).toISOString(),
     ...overrides,
   };
@@ -99,8 +95,13 @@ describe("paid compression bounty", () => {
     expect(winner?.results.accepted).toBe(1);
     expect(winner?.earnings[0]?.amount).toBe("0.02");
     const checks = await app.request("https://dito.test/api/verifier", {}, testEnv);
-    const verifier = await checks.json<{ verifier: { activity: Array<{ verdict: string }> } }>();
+    const verifier = await checks.json<{
+      verifier: { activity: Array<{ verdict: string }>; stats: { checks: number; accepted: number; rejected: number; paid: number } };
+    }>();
     expect(verifier.verifier.activity.some((item) => item.verdict === "accepted")).toBe(true);
+    expect(verifier.verifier.stats.accepted).toBe(1);
+    expect(verifier.verifier.stats.checks).toBe(verifier.verifier.stats.accepted + verifier.verifier.stats.rejected);
+    expect(verifier.verifier.stats.paid).toBe(1);
 
     await confirmPayout(testEnv, bounty.id);
     const again = await readBounty(bounty.id);
@@ -171,7 +172,7 @@ function publish(id: string, token: string): Promise<Response> {
     {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text, targetBytes: 1000 }),
+      body: "{}",
     },
     testEnv,
   );

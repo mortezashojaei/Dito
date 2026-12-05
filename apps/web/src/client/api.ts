@@ -1,4 +1,4 @@
-import type { AgentProfile, Bounty, BountyDetail, BountyDraftInput, CompressionPublishInput, HostedLaunch, VerifierCheck } from "@dito/model";
+import type { AgentProfile, Bounty, BountyDetail, BountyDraftInput, BountyUpdateInput, HostedLaunch, VerifierCheck, VerifierStats } from "@dito/model";
 
 export class ApiError extends Error {
   constructor(
@@ -27,13 +27,19 @@ export async function createBounty(input: BountyDraftInput): Promise<{ bounty: B
   });
 }
 
-export async function updateBounty(id: string, input: BountyDraftInput, editToken: string): Promise<Bounty> {
+export async function updateBounty(id: string, input: BountyUpdateInput, editToken: string): Promise<Bounty> {
   const body = await requestJson<{ bounty: Bounty }>(`/api/bounties/${id}`, {
     method: "PATCH",
     body: JSON.stringify(input),
     headers: { authorization: `Bearer ${editToken}` },
   });
   return body.bounty;
+}
+
+export async function fetchBountyFile(id: string): Promise<Uint8Array> {
+  const response = await fetch(`/api/bounties/${id}/file`);
+  if (!response.ok) throw new ApiError("Couldn't load the file.", response.status);
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 export type ChainConfig = {
@@ -52,6 +58,7 @@ export type VerifierProfile = {
   trust: string;
   ready: boolean;
   activity: VerifierCheck[];
+  stats: VerifierStats;
 };
 
 export async function fetchConfig(): Promise<ChainConfig> {
@@ -86,10 +93,9 @@ export async function stopHosted(): Promise<void> {
   await requestJson("/api/agents/hosted/stop", { method: "POST" });
 }
 
-export async function publishBounty(id: string, input: CompressionPublishInput, editToken: string): Promise<BountyDetail> {
+export async function publishBounty(id: string, editToken: string): Promise<BountyDetail> {
   const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}/publish`, {
     method: "POST",
-    body: JSON.stringify(input),
     headers: { authorization: `Bearer ${editToken}` },
   });
   return body.bounty;

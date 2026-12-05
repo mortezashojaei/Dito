@@ -54,6 +54,14 @@ export type VerifierCheck = {
   createdAt: string;
 };
 
+export type VerifierStats = {
+  checks: number;
+  accepted: number;
+  rejected: number;
+  live: number;
+  paid: number;
+};
+
 export type HostedLaunch = {
   id: string;
   name: string;

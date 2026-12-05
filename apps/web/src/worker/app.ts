@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { createAgentRoutes } from "./agents";
 import { createBountyRoutes } from "./bounties";
 import type { Env } from "./env";
-import { recentChecks } from "./records";
+import { checkStats, recentChecks } from "./records";
 import { publicChain, readChain } from "./settlement";
 
 export function createApp(): Hono<{ Bindings: Env }> {
@@ -25,10 +25,11 @@ export function createApp(): Hono<{ Bindings: Env }> {
         name: compressionVerifier.name,
         kind: "deterministic",
         address: chain.verifierAddress,
-        checks: ["Decompress gzip", "Match the published bytes", "Stay under the target size"],
+        checks: ["Decompress gzip", "Match the uploaded file", "Stay under the target size"],
         trust: compressionTrust(chain.verifierAddress),
         ready: chain.ready,
         activity: await recentChecks(c.env.DB),
+        stats: await checkStats(c.env.DB),
       },
     });
   });

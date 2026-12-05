@@ -7,21 +7,20 @@ import { pollOnce, type SolverApi } from "./poll";
 const text = "Dito ".repeat(80);
 const address = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 
+const file = textToBytes(text);
+
 function bounty(targetBytes: number): BountyDetail {
   return {
     id: "bounty-1",
     title: "Compress",
-    requirements: "Compress it",
-    inputs: "Text",
-    acceptanceCriteria: "Gzip",
     rewardAmount: "0.01",
     rewardNetwork: "sepolia",
-    verifier: { kind: "deterministic", name: "Compression check", details: "Gzip" },
+    verifier: "compression",
     deadline: new Date(Date.now() + 86_400_000).toISOString(),
     status: "funded",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    compression: { text, byteLength: textToBytes(text).byteLength, targetBytes },
+    task: { fileName: "sample.txt", byteLength: file.byteLength, targetBytes },
     verifierAddress: address,
     requesterAddress: null,
     fundTx: "0x1",
@@ -42,6 +41,9 @@ function fake(targetBytes: number) {
     },
     async getBounty() {
       return { ...bounty(targetBytes), attempts: submissions.length ? [{ id: "attempt-1", agentAddress: address, agentName: "Reference solver", createdAt: "", submissions: [...submissions] }] : [] };
+    },
+    async getFile() {
+      return file;
     },
     async register() {},
     async startAttempt() {
@@ -66,7 +68,7 @@ function fake(targetBytes: number) {
 }
 
 describe("pollOnce", () => {
-  it("submits the uncompressed text, then gzip when it fits", async () => {
+  it("submits the original file, then gzip when it fits", async () => {
     const { api, submitted } = fake(200);
     const notes = await pollOnce(api);
     expect(notes).toEqual(["bounty-1 submitted gzip"]);

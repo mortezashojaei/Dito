@@ -13,31 +13,34 @@ export type {
   Submission,
   SubmissionVerdict,
   VerifierCheck,
+  VerifierStats,
 } from "./activity";
 export {
   bountyDraftInputSchema,
   bountyJourney,
   bountyStatusInfo,
   bountyStatuses,
-  compressionPublishSchema,
+  bountyVerifierInfo,
+  bountyVerifiers,
   compressionTrust,
   compressionVerifier,
+  createBountySchema,
   fieldErrors,
   formatReward,
+  maxBountyJsonChars,
+  maxFileBytes,
   rewardNetworkInfo,
   rewardNetworks,
-  verifierKindInfo,
-  verifierKinds,
+  updateBountySchema,
 } from "./bounty";
 export type {
   Bounty,
   BountyDraftInput,
   BountyStatus,
-  CompressionPublishInput,
+  BountyUpdateInput,
+  BountyVerifier,
   CompressionTask,
   RewardNetwork,
-  VerifierConfig,
-  VerifierKind,
 } from "./bounty";
 export { agentPresence, agentPresenceLabel, agentPresences, offlineAfterMs } from "./presence";
 export type { AgentPresence } from "./presence";

@@ -1,34 +1,25 @@
 import { z } from "zod";
 
 export const rewardNetworks = ["sepolia", "hedera-testnet"] as const;
-export const verifierKinds = ["deterministic", "agent", "human", "onchain"] as const;
+export const bountyVerifiers = ["compression"] as const;
 
 export type RewardNetwork = (typeof rewardNetworks)[number];
-export type VerifierKind = (typeof verifierKinds)[number];
+export type BountyVerifier = (typeof bountyVerifiers)[number];
 export const bountyStatuses = ["draft", "published", "funded", "paid", "refunded"] as const;
 export type BountyStatus = (typeof bountyStatuses)[number];
+export const maxFileBytes = 65_536;
+export const maxBountyJsonChars = 120_000;
 
 export const rewardNetworkInfo: Record<RewardNetwork, { name: string; unit: string }> = {
   sepolia: { name: "Ethereum Sepolia", unit: "testnet ETH" },
   "hedera-testnet": { name: "Hedera testnet", unit: "testnet HBAR" },
 };
 
-export const verifierKindInfo: Record<VerifierKind, { label: string; trust: string }> = {
-  deterministic: {
-    label: "Deterministic code",
-    trust: "A coded check is meant to decide this bounty. Until that check is deployed with escrow, this is only a description.",
-  },
-  agent: {
-    label: "AI agent",
-    trust: "An agent is trusted to approve or reject. The verifier does not hold the reward.",
-  },
-  human: {
-    label: "Human",
-    trust: "A person is trusted to approve or reject. The verifier does not hold the reward.",
-  },
-  onchain: {
-    label: "On-chain mechanism",
-    trust: "A contract is intended to approve payout. That rule applies only after the bounty is funded.",
+export const bountyVerifierInfo: Record<BountyVerifier, { label: string; asks: string; check: string }> = {
+  compression: {
+    label: "Compression",
+    asks: "Upload the file to compress, and set the largest gzip size you will pay for.",
+    check: "Gunzip the submission. The bytes must match the uploaded file, and the gzip file must be at or under the target size.",
   },
 };
 
@@ -43,107 +34,120 @@ export const bountyJourney = [
 
 const rewardAmountPattern = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,18})?$/;
 
-export const bountyDraftInputSchema = z
-  .object({
-    title: z.string().trim().min(1, "Add a title").max(120, "Keep the title under 120 characters"),
-    requirements: z
-      .string()
-      .trim()
-      .min(1, "Describe what has to be done")
-      .max(8000, "Keep requirements under 8000 characters"),
-    inputs: z
-      .string()
-      .trim()
-      .min(1, "Describe what the solver receives")
-      .max(8000, "Keep inputs under 8000 characters"),
-    acceptanceCriteria: z
-      .string()
-      .trim()
-      .min(1, "Describe how a solution is accepted")
-      .max(8000, "Keep acceptance criteria under 8000 characters"),
-    rewardAmount: z.string().trim().regex(rewardAmountPattern, "Enter a reward amount such as 0.05"),
-    rewardNetwork: z.enum(rewardNetworks, { message: "Choose a network" }),
-    verifier: z.object({
-      kind: z.enum(verifierKinds, { message: "Choose a verifier" }),
-      name: z.string().trim().min(1, "Name the verifier").max(120, "Keep the verifier name under 120 characters"),
-      details: z
-        .string()
-        .trim()
-        .min(1, "Describe how verification works")
-        .max(4000, "Keep verifier details under 4000 characters"),
-    }),
-    deadline: z.string().trim().min(1, "Choose a deadline").max(40, "Enter a valid deadline"),
-  })
+const offerShape = {
+  title: z.string().trim().min(1, "Add a title").max(120, "Keep the title under 120 characters"),
+  rewardAmount: z.string().trim().regex(rewardAmountPattern, "Enter a reward amount such as 0.05"),
+  rewardNetwork: z.enum(rewardNetworks, { message: "Choose a network" }),
+  verifier: z.enum(bountyVerifiers, { message: "Choose a verifier" }),
+  fileName: z
+    .string()
+    .trim()
+    .min(1, "Choose a file")
+    .max(180, "Use a shorter file name")
+    .refine((name) => !name.includes("/") && !name.includes("\\"), "Use the file name, not a folder"),
+  targetBytes: z
+    .number({ invalid_type_error: "Enter a target size in bytes" })
+    .int("Enter a whole number of bytes")
+    .positive("Enter a target size above zero")
+    .max(1_000_000, "Keep the target under 1000000 bytes"),
+  deadline: z.string().trim().min(1, "Choose a deadline").max(40, "Enter a valid deadline"),
+};
+
+const fileBase64 = z.string().trim().min(1, "Choose a file");
+
+export const createBountySchema = z
+  .object({ ...offerShape, fileBase64 })
   .superRefine((value, ctx) => {
-    if (rewardAmountPattern.test(value.rewardAmount) && Number(value.rewardAmount) <= 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["rewardAmount"],
-        message: "Enter a reward greater than zero",
-      });
-    }
-
-    const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/.test(value.deadline);
-    const timestamp = Date.parse(value.deadline);
-    if (!hasTimezone || Number.isNaN(timestamp)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["deadline"],
-        message: "Enter a valid deadline",
-      });
-      return;
-    }
-
-    if (timestamp <= Date.now()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["deadline"],
-        message: "Choose a deadline in the future",
-      });
-    }
+    refineOffer(value, ctx);
+    refineFile(value.fileBase64, ctx);
   });
 
-export type BountyDraftInput = z.infer<typeof bountyDraftInputSchema>;
-
-export const compressionPublishSchema = z
-  .object({
-    text: z
-      .string()
-      .min(1, "Add the text to compress")
-      .max(20_000, "Keep the text under 20000 characters")
-      .refine((value) => value.trim().length > 0, "Add the text to compress"),
-    targetBytes: z
-      .number({ invalid_type_error: "Enter a target size in bytes" })
-      .int("Enter a whole number of bytes")
-      .positive("Enter a target size above zero")
-      .max(1_000_000, "Keep the target under 1000000 bytes"),
-  })
+export const updateBountySchema = z
+  .object({ ...offerShape, fileBase64: fileBase64.optional() })
   .superRefine((value, ctx) => {
-    if (new TextEncoder().encode(value.text).byteLength > 32_000) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["text"],
-        message: "Keep the text under 32000 bytes",
-      });
-    }
+    refineOffer(value, ctx);
+    if (value.fileBase64) refineFile(value.fileBase64, ctx);
   });
 
-export type CompressionPublishInput = z.infer<typeof compressionPublishSchema>;
+export const bountyDraftInputSchema = createBountySchema;
 
-export type VerifierConfig = BountyDraftInput["verifier"];
+function refineOffer(value: { rewardAmount: string; deadline: string }, ctx: z.RefinementCtx) {
+  if (rewardAmountPattern.test(value.rewardAmount) && Number(value.rewardAmount) <= 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["rewardAmount"],
+      message: "Enter a reward greater than zero",
+    });
+  }
+
+  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/.test(value.deadline);
+  const timestamp = Date.parse(value.deadline);
+  if (!hasTimezone || Number.isNaN(timestamp)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["deadline"],
+      message: "Enter a valid deadline",
+    });
+    return;
+  }
+
+  if (timestamp <= Date.now()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["deadline"],
+      message: "Choose a deadline in the future",
+    });
+  }
+}
+
+function refineFile(value: string, ctx: z.RefinementCtx) {
+  const bytes = fileByteLength(value);
+  if (bytes == null) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["fileBase64"], message: "Choose a file" });
+    return;
+  }
+  if (bytes === 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["fileBase64"], message: "That file is empty" });
+    return;
+  }
+  if (bytes > maxFileBytes) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["fileBase64"],
+      message: `Keep the file under ${maxFileBytes} bytes`,
+    });
+  }
+}
+
+function fileByteLength(value: string): number | null {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  try {
+    return atob(value).length;
+  } catch {
+    return null;
+  }
+}
+
+export type BountyDraftInput = z.infer<typeof createBountySchema>;
+export type BountyUpdateInput = z.infer<typeof updateBountySchema>;
 
 export type CompressionTask = {
-  text: string | null;
+  fileName: string;
   byteLength: number;
   targetBytes: number;
 };
 
-export type Bounty = BountyDraftInput & {
+export type Bounty = {
   id: string;
+  title: string;
+  rewardAmount: string;
+  rewardNetwork: RewardNetwork;
+  deadline: string;
+  verifier: BountyVerifier;
+  task: CompressionTask | null;
   status: BountyStatus;
   createdAt: string;
   updatedAt: string;
-  compression: CompressionTask | null;
   verifierAddress: string | null;
   requesterAddress: string | null;
   fundTx: string | null;
@@ -153,7 +157,7 @@ export type Bounty = BountyDraftInput & {
 
 export const bountyStatusInfo: Record<BountyStatus, { label: string; note: string }> = {
   draft: { label: "Unfunded draft", note: "Nothing has been published or paid." },
-  published: { label: "Published", note: "The compression check is fixed. The reward is not in escrow yet." },
+  published: { label: "Published", note: "The file and target size are fixed. The reward is not in escrow yet." },
   funded: { label: "Funded", note: "The reward is in escrow. The first valid solution is paid." },
   paid: { label: "Reward paid", note: "One solver was paid. The escrow will not pay again." },
   refunded: {
@@ -163,9 +167,8 @@ export const bountyStatusInfo: Record<BountyStatus, { label: string; note: strin
 };
 
 export const compressionVerifier = {
-  name: "Compression check",
-  details:
-    "Gunzip the submission. The bytes must match the published text exactly, and the gzip file must be at or under the target size.",
+  name: bountyVerifierInfo.compression.label,
+  details: bountyVerifierInfo.compression.check,
 };
 
 export function compressionTrust(address: string | null): string {

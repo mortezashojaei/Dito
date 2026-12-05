@@ -16,6 +16,11 @@ export function createHttpSolver(account: PrivateKeyAccount, apiUrl: string, pro
       const body = await requestJson<{ bounty: BountyDetail }>(account, base, `/api/bounties/${id}`, "GET");
       return body.bounty;
     },
+    async getFile(id: string) {
+      const response = await fetch(`${base}/api/bounties/${id}/file`);
+      if (!response.ok) throw new Error(`GET /api/bounties/${id}/file failed (${response.status})`);
+      return new Uint8Array(await response.arrayBuffer());
+    },
     async register() {
       const { name, specialty } = profile;
       const message = agentRegisterMessage(account.address, name, specialty);

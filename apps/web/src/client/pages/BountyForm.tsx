@@ -1,39 +1,55 @@
 import {
-  bountyDraftInputSchema,
+  bountyVerifierInfo,
+  bountyVerifiers,
+  createBountySchema,
   fieldErrors,
+  maxFileBytes,
   rewardNetworkInfo,
   rewardNetworks,
-  verifierKindInfo,
-  verifierKinds,
+  updateBountySchema,
+  type Bounty,
   type BountyDraftInput,
+  type BountyUpdateInput,
+  type BountyVerifier,
   type RewardNetwork,
-  type VerifierKind,
 } from "@dito/model";
-import { type FormEvent, useEffect, useState } from "react";
+import { compressGzip, decodeBase64, encodeBase64 } from "@dito/verifier";
+import { type DragEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ApiError, createBounty, fetchBounty, updateBounty } from "../api";
-import { Field } from "../components/Field";
+import { ApiError, createBounty, fetchBounty, fetchBountyFile, updateBounty } from "../api";
+import { Icon } from "../components/Icons";
+import { ByteLine, SizeBar, StatusMark } from "../components/Marks";
 import { readEditToken, saveEditToken } from "../edit-token";
-import { deadlineToIso, toDateTimeLocalValue } from "../format";
+import { deadlineToIso, formatBytes, toDateTimeLocalValue } from "../format";
 import { usePageTitle } from "../use-page-title";
 
 type FormState = {
   title: string;
-  requirements: string;
-  inputs: string;
-  acceptanceCriteria: string;
+  titleTouched: boolean;
   rewardAmount: string;
   rewardNetwork: RewardNetwork;
-  verifierKind: VerifierKind;
-  verifierName: string;
-  verifierDetails: string;
+  verifier: BountyVerifier;
+  fileName: string;
+  fileBase64: string;
+  byteLength: number;
+  targetBytes: string;
   deadline: string;
 };
+
+const fundable: Record<RewardNetwork, boolean> = { sepolia: true, "hedera-testnet": false };
+const verifierLine: Record<BountyVerifier, string> = { compression: "Smaller gzip, same bytes" };
+const deadlineChoices = [
+  { label: "1 day", days: 1 },
+  { label: "3 days", days: 3 },
+  { label: "1 week", days: 7 },
+  { label: "2 weeks", days: 14 },
+];
 
 export function BountyForm(props: { mode: "create" | "edit" }) {
   const navigate = useNavigate();
   const { id = "" } = useParams();
-  const [state, setState] = useState<FormState>(() => (props.mode === "create" ? emptyForm() : emptyForm()));
+  const [state, setState] = useState<FormState>(emptyForm);
+  const [gzipSize, setGzipSize] = useState<number | null>(null);
   const [fieldError, setFieldError] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [loading, setLoading] = useState(props.mode === "edit");
@@ -41,6 +57,8 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
   const [canEdit, setCanEdit] = useState(props.mode === "create");
   const [saving, setSaving] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   usePageTitle(props.mode === "create" ? "New bounty · Dito" : "Edit bounty · Dito");
 
   useEffect(() => {
@@ -48,7 +66,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
     let cancelled = false;
     setLoading(true);
     fetchBounty(id)
-      .then((bounty) => {
+      .then(async (bounty) => {
         if (cancelled) return;
         if (bounty.status !== "draft") {
           setLocked(true);
@@ -56,14 +74,13 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
         }
         setState(bountyToForm(bounty));
         setCanEdit(Boolean(readEditToken(id)));
+        // Pull the stored file so the gzip readout works while editing.
+        const bytes = bounty.task ? await fetchBountyFile(id).catch(() => null) : null;
+        if (!cancelled && bytes) setState((current) => (current.fileBase64 ? current : { ...current, fileBase64: encodeBase64(bytes) }));
       })
       .catch((caught: unknown) => {
         if (cancelled) return;
-        setLoadError(
-          caught instanceof ApiError && caught.status === 404
-            ? "This bounty doesn't exist."
-            : "Couldn't load this draft.",
-        );
+        setLoadError(caught instanceof ApiError && caught.status === 404 ? "This bounty doesn't exist." : "Couldn't load this draft.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -73,16 +90,75 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
     };
   }, [id, props.mode]);
 
+  useEffect(() => {
+    const bytes = state.fileBase64 ? decodeBase64(state.fileBase64) : null;
+    if (!bytes) {
+      setGzipSize(null);
+      return;
+    }
+    let cancelled = false;
+    void compressGzip(bytes)
+      .then((gzip) => {
+        if (cancelled) return;
+        setGzipSize(gzip.byteLength);
+        // A fresh file gets a target just under plain gzip, so the bar has something to show.
+        setState((current) => (current.targetBytes ? current : { ...current, targetBytes: String(Math.max(1, Math.floor(gzip.byteLength * 0.95))) }));
+      })
+      .catch(() => {
+        if (!cancelled) setGzipSize(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.fileBase64]);
+
   function update<Key extends keyof FormState>(key: Key, value: FormState[Key]) {
     setState((current) => ({ ...current, [key]: value }));
+    if (fieldError[key]) setFieldError(({ [key]: _gone, ...rest }) => rest);
+  }
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size === 0) {
+      setFieldError((current) => ({ ...current, fileBase64: "That file is empty" }));
+      return;
+    }
+    if (file.size > maxFileBytes) {
+      setFieldError((current) => ({ ...current, fileBase64: `Max ${formatBytes(maxFileBytes / 1024)} KB. This one is ${formatBytes(Math.ceil(file.size / 1024))} KB.` }));
+      return;
+    }
+    const name = fileNameOf(file.name);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    setFieldError(({ fileBase64: _a, fileName: _b, ...rest }) => rest);
+    setState((current) => ({
+      ...current,
+      fileName: name,
+      fileBase64: encodeBase64(bytes),
+      byteLength: bytes.byteLength,
+      targetBytes: current.byteLength === bytes.byteLength ? current.targetBytes : "",
+      title: current.titleTouched && current.title.trim() ? current.title : `Compress ${name}`,
+    }));
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setDragging(false);
+    void handleFile(event.dataTransfer.files[0]);
+  }
+
+  function pickDeadline(days: number) {
+    const date = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    date.setMinutes(0, 0, 0);
+    update("deadline", toDateTimeLocalValue(date.toISOString()));
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const parsed = bountyDraftInputSchema.safeParse(toInput(state));
+    const input = toInput(state);
+    const parsed = (props.mode === "create" ? createBountySchema : updateBountySchema).safeParse(input);
     if (!parsed.success) {
       setFieldError(fieldErrors(parsed.error));
-      setFormError("Check the highlighted fields.");
+      setFormError(null);
       focusFirstInvalid();
       return;
     }
@@ -92,34 +168,42 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
     setSaving(true);
     const save =
       props.mode === "create"
-        ? createBounty(parsed.data).then((result) => {
+        ? createBounty(parsed.data as BountyDraftInput).then((result) => {
             saveEditToken(result.bounty.id, result.editToken);
             navigate(`/bounties/${result.bounty.id}`);
           })
-        : updateBounty(id, parsed.data, readEditToken(id) ?? "").then(() => {
+        : updateBounty(id, parsed.data as BountyUpdateInput, readEditToken(id) ?? "").then(() => {
             navigate(`/bounties/${id}`);
           });
 
-    save.catch((caught: unknown) => {
-      if (caught instanceof ApiError) {
-        setFormError(caught.message);
-        setFieldError(caught.fields);
-        focusFirstInvalid();
-        return;
-      }
-      setFormError("Dito couldn't save this draft. Try again.");
-    }).finally(() => {
-      setSaving(false);
-    });
+    save
+      .catch((caught: unknown) => {
+        if (caught instanceof ApiError) {
+          setFormError(Object.keys(caught.fields).length > 0 ? null : caught.message);
+          setFieldError(caught.fields);
+          focusFirstInvalid();
+          return;
+        }
+        setFormError("Couldn't save. Try again.");
+      })
+      .finally(() => {
+        setSaving(false);
+      });
   }
 
-  if (loading) return <p className="muted">Loading draft…</p>;
+  if (loading) {
+    return (
+      <p className="loading" role="status">
+        Loading
+      </p>
+    );
+  }
 
   if (locked) {
     return (
       <section className="empty-panel">
-        <h1>This bounty is fixed</h1>
-        <p className="muted">Published bounties stay as they were funded.</p>
+        <Icon name="lock" className="icon-lg" />
+        <h1>Already published</h1>
         <Link className="button" to={`/bounties/${id}`}>
           View bounty
         </Link>
@@ -130,7 +214,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
   if (loadError) {
     return (
       <section className="error-state" role="alert">
-        <h1>Edit bounty</h1>
+        <h1>Couldn't open this draft</h1>
         <p>{loadError}</p>
         <Link className="button secondary" to="/">
           Back to bounties
@@ -142,8 +226,8 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
   if (!canEdit) {
     return (
       <section className="empty-panel">
-        <h1>Edit bounty</h1>
-        <p>This draft can be edited in the browser that created it.</p>
+        <Icon name="lock" className="icon-lg" />
+        <h1>Only the browser that made this draft can edit it</h1>
         <Link className="button secondary" to={`/bounties/${id}`}>
           View draft
         </Link>
@@ -151,126 +235,308 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
     );
   }
 
-  const trust = verifierKindInfo[state.verifierKind].trust;
+  const target = Number(state.targetBytes);
+  const targetBytes = Number.isInteger(target) && target > 0 ? target : null;
+  const hasFile = state.byteLength > 0;
+  // When the file dwarfs its gzip, zoom the dial around gzip so the slider stays usable.
+  const zoom = gzipSize != null && state.byteLength > gzipSize * 2 ? Math.ceil(Math.max(gzipSize * 1.6, targetBytes ?? 0)) : null;
+  const sliderMax = Math.min(zoom ?? Infinity, Math.max(state.byteLength, gzipSize ?? 0, targetBytes ?? 0, 1));
+  const unit = rewardNetworkInfo[state.rewardNetwork].unit;
+  const presets = hasFile ? targetPresets(state.byteLength, gzipSize) : [];
+  const difficulty = targetBytes != null && gzipSize != null ? (gzipSize <= targetBytes ? "easy" : "hard") : null;
 
   return (
-    <form className="sheet" onSubmit={handleSubmit} noValidate>
-      <div className="sheet-head">
-        <p className="eyebrow">Unfunded draft</p>
-        <h1>{props.mode === "create" ? "New bounty" : "Edit bounty"}</h1>
-        <p className="lede">Describe the problem, the reward, and who checks the solution. Saving does not collect the reward. A Sepolia draft with a deterministic verifier can be published and funded from its page.</p>
-      </div>
-      {formError ? (
-        <p className="form-error" role="alert">
-          {formError}
-        </p>
-      ) : null}
+    <form className="composer" onSubmit={handleSubmit} noValidate>
+      <div className="composer-main">
+        <div className="composer-head">
+          <p className="crumb">
+            <Link to={props.mode === "create" ? "/" : `/bounties/${id}`}>{props.mode === "create" ? "Bounties" : "Back"}</Link>
+          </p>
+          <h1>{props.mode === "create" ? "New bounty" : "Edit draft"}</h1>
+        </div>
 
-      <div className="sheet-body">
-        <fieldset className="sheet-section problem">
-          <legend>The problem</legend>
-          <Field label="Title" name="title" error={fieldError.title}>
-            <input value={state.title} maxLength={120} onChange={(event) => update("title", event.target.value)} />
-          </Field>
-          <Field label="Requirements" name="requirements" error={fieldError.requirements}>
-            <textarea
-              value={state.requirements}
-              maxLength={8000}
-              onChange={(event) => update("requirements", event.target.value)}
-            />
-          </Field>
-          <Field label="Inputs" name="inputs" hint="What the solver receives." error={fieldError.inputs}>
-            <textarea value={state.inputs} maxLength={8000} onChange={(event) => update("inputs", event.target.value)} />
-          </Field>
-          <Field label="Acceptance criteria" name="acceptanceCriteria" error={fieldError.acceptanceCriteria}>
-            <textarea
-              value={state.acceptanceCriteria}
-              maxLength={8000}
-              onChange={(event) => update("acceptanceCriteria", event.target.value)}
-            />
-          </Field>
+        {formError ? (
+          <p className="form-error" role="alert">
+            {formError}
+          </p>
+        ) : null}
+
+        <fieldset className="step">
+          <legend>
+            <span className="step-num">1</span>Verifier
+          </legend>
+          <div className="tiles" role="radiogroup" aria-label="Verifier">
+            {bountyVerifiers.map((kind) => (
+              <label key={kind} className={state.verifier === kind ? "tile is-on" : "tile"}>
+                <input
+                  type="radio"
+                  name="verifier"
+                  value={kind}
+                  checked={state.verifier === kind}
+                  onChange={() => update("verifier", kind)}
+                />
+                <span className="tile-icon">
+                  <Icon name="verifier" />
+                </span>
+                <span className="tile-text">
+                  <strong>{bountyVerifierInfo[kind].label}</strong>
+                  <span>{verifierLine[kind]}</span>
+                </span>
+                <Icon name="paid" className="tile-check" />
+              </label>
+            ))}
+            <div className="tile is-ghost" aria-hidden="true">
+              <span className="tile-icon">
+                <Icon name="verifier" />
+              </span>
+              <span className="tile-text">
+                <strong>More soon</strong>
+              </span>
+            </div>
+          </div>
         </fieldset>
 
-        <div>
-          <fieldset className="sheet-section">
-            <legend>Reward and deadline</legend>
-            <Field
-              label="Reward"
-              name="rewardAmount"
-              hint="Native testnet currency. Not collected yet."
-              error={fieldError.rewardAmount}
-            >
-              <input
-                value={state.rewardAmount}
-                inputMode="decimal"
-                placeholder="0.05"
-                onChange={(event) => update("rewardAmount", event.target.value)}
-              />
-            </Field>
-            <Field label="Network" name="rewardNetwork" error={fieldError.rewardNetwork}>
-              <select
-                value={state.rewardNetwork}
-                onChange={(event) => update("rewardNetwork", event.target.value as RewardNetwork)}
-              >
+        <fieldset className="step">
+          <legend>
+            <span className="step-num">2</span>File and target
+          </legend>
+
+          <label
+            className={`drop${dragging ? " is-drag" : ""}${hasFile ? " has-file" : ""}${fieldError.fileBase64 || fieldError.fileName ? " is-invalid" : ""}`}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+          >
+            <input
+              ref={fileInput}
+              id="fileBase64"
+              className="sr-only"
+              type="file"
+              aria-invalid={fieldError.fileBase64 || fieldError.fileName ? true : undefined}
+              aria-describedby={fieldError.fileBase64 || fieldError.fileName ? "file-error" : undefined}
+              onChange={(event) => {
+                void handleFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            {hasFile ? (
+              <>
+                <span className="drop-icon">
+                  <Icon name="file" />
+                </span>
+                <span className="drop-text">
+                  <strong>{state.fileName}</strong>
+                  <span className="byte-nums">{formatBytes(state.byteLength)} B</span>
+                </span>
+                <span className="drop-swap">Replace</span>
+              </>
+            ) : (
+              <>
+                <span className="drop-icon">
+                  <Icon name="upload" />
+                </span>
+                <span className="drop-text">
+                  <strong>Drop a file or browse</strong>
+                  <span>Up to {formatBytes(maxFileBytes / 1024)} KB</span>
+                </span>
+              </>
+            )}
+          </label>
+          {fieldError.fileBase64 || fieldError.fileName ? (
+            <p className="field-error" id="file-error" role="alert">
+              {fieldError.fileBase64 ?? fieldError.fileName}
+            </p>
+          ) : null}
+
+          <div className={hasFile ? "dial" : "dial is-idle"}>
+            <div className="dial-row">
+              <label htmlFor="targetBytes">Target</label>
+              <span className="suffixed">
+                <input
+                  id="targetBytes"
+                  name="targetBytes"
+                  inputMode="numeric"
+                  placeholder={gzipSize ? String(Math.max(1, Math.floor(gzipSize * 0.9))) : "bytes"}
+                  value={state.targetBytes}
+                  aria-invalid={fieldError.targetBytes ? true : undefined}
+                  aria-describedby={fieldError.targetBytes ? "target-error" : "target-readout"}
+                  onChange={(event) => update("targetBytes", event.target.value.replace(/[^\d]/g, ""))}
+                />
+                <span>B</span>
+              </span>
+            </div>
+            {hasFile ? (
+              <>
+                <div className="dial-bar">
+                  <SizeBar byteLength={state.byteLength} targetBytes={targetBytes} gzipBytes={gzipSize} max={zoom ?? undefined} scale />
+                  <input
+                    className="dial-range"
+                    type="range"
+                    min={1}
+                    max={sliderMax}
+                    value={targetBytes ?? Math.min(gzipSize ?? state.byteLength, sliderMax)}
+                    aria-label="Target size"
+                    onChange={(event) => update("targetBytes", event.target.value)}
+                  />
+                </div>
+                <div className="chips">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      className={targetBytes === preset.bytes ? "chip is-on" : "chip"}
+                      onClick={() => update("targetBytes", String(preset.bytes))}
+                    >
+                      {preset.label}
+                      <span className="byte-nums">{formatBytes(preset.bytes)}</span>
+                    </button>
+                  ))}
+                </div>
+                <p id="target-readout" className={`readout-line${difficulty ? ` is-${difficulty}` : ""}`} aria-live="polite">
+                  {difficulty === "easy" ? (
+                    <>
+                      <Icon name="no" />
+                      Plain gzip already fits. Anyone wins instantly.
+                    </>
+                  ) : difficulty === "hard" ? (
+                    <>
+                      <Icon name="target" />
+                      Beats plain gzip by {formatBytes((gzipSize ?? 0) - (targetBytes ?? 0))} B
+                    </>
+                  ) : gzipSize != null ? (
+                    <>Plain gzip: {formatBytes(gzipSize)} B</>
+                  ) : null}
+                </p>
+              </>
+            ) : null}
+            {fieldError.targetBytes ? (
+              <p className="field-error" id="target-error" role="alert">
+                {fieldError.targetBytes}
+              </p>
+            ) : null}
+          </div>
+        </fieldset>
+
+        <fieldset className="step">
+          <legend>
+            <span className="step-num">3</span>Reward
+          </legend>
+          <div className="field">
+            <label htmlFor="title">Title</label>
+            <input
+              id="title"
+              name="title"
+              value={state.title}
+              maxLength={120}
+              placeholder="Compress my file"
+              aria-invalid={fieldError.title ? true : undefined}
+              onChange={(event) => setState((current) => ({ ...current, title: event.target.value, titleTouched: true }))}
+            />
+            {fieldError.title ? <p className="field-error">{fieldError.title}</p> : null}
+          </div>
+
+          <div className="pair">
+            <div className="field">
+              <label htmlFor="rewardAmount">Amount</label>
+              <span className="suffixed is-wide">
+                <input
+                  id="rewardAmount"
+                  name="rewardAmount"
+                  value={state.rewardAmount}
+                  inputMode="decimal"
+                  placeholder="0.01"
+                  aria-invalid={fieldError.rewardAmount ? true : undefined}
+                  onChange={(event) => update("rewardAmount", event.target.value.replace(/[^\d.]/g, ""))}
+                />
+                <span>{unit}</span>
+              </span>
+              {fieldError.rewardAmount ? <p className="field-error">{fieldError.rewardAmount}</p> : null}
+            </div>
+            <div className="field">
+              <span className="label" id="network-label">
+                Network
+              </span>
+              <div className="segmented" role="radiogroup" aria-labelledby="network-label">
                 {rewardNetworks.map((network) => (
-                  <option key={network} value={network}>
-                    {rewardNetworkInfo[network].name} — {rewardNetworkInfo[network].unit}
-                  </option>
+                  <label key={network} className={state.rewardNetwork === network ? "is-on" : undefined}>
+                    <input
+                      type="radio"
+                      name="rewardNetwork"
+                      value={network}
+                      checked={state.rewardNetwork === network}
+                      onChange={() => update("rewardNetwork", network)}
+                    />
+                    {rewardNetworkInfo[network].name.replace(/ testnet$/i, "").replace("Ethereum ", "")}
+                    {fundable[network] ? null : <span className="tag">Draft only</span>}
+                  </label>
                 ))}
-              </select>
-            </Field>
-            <Field label="Deadline" name="deadline" error={fieldError.deadline}>
-              <input
-                type="datetime-local"
-                value={state.deadline}
-                onChange={(event) => update("deadline", event.target.value)}
-              />
-            </Field>
-          </fieldset>
+              </div>
+            </div>
+          </div>
 
-          <fieldset className="sheet-section verifier">
-            <legend>Verifier</legend>
-            <Field label="Type" name="verifierKind" error={fieldError["verifier.kind"]}>
-              <select
-                value={state.verifierKind}
-                onChange={(event) => update("verifierKind", event.target.value as VerifierKind)}
-              >
-                {verifierKinds.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {verifierKindInfo[kind].label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Verifier name" name="verifierName" error={fieldError["verifier.name"]}>
-              <input
-                value={state.verifierName}
-                maxLength={120}
-                onChange={(event) => update("verifierName", event.target.value)}
-              />
-            </Field>
-            <Field label="Verifier details" name="verifierDetails" error={fieldError["verifier.details"]}>
-              <textarea
-                value={state.verifierDetails}
-                maxLength={4000}
-                onChange={(event) => update("verifierDetails", event.target.value)}
-              />
-            </Field>
-            <p className="callout">{trust}</p>
-          </fieldset>
+          <div className="field">
+            <label htmlFor="deadline">Deadline</label>
+            <div className="chips">
+              {deadlineChoices.map((choice) => (
+                <button key={choice.label} type="button" className="chip" onClick={() => pickDeadline(choice.days)}>
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <input
+              id="deadline"
+              name="deadline"
+              type="datetime-local"
+              value={state.deadline}
+              aria-invalid={fieldError.deadline ? true : undefined}
+              onChange={(event) => update("deadline", event.target.value)}
+            />
+            {fieldError.deadline ? <p className="field-error">{fieldError.deadline}</p> : null}
+          </div>
+        </fieldset>
+      </div>
+
+      <aside className="composer-side" aria-label="Preview">
+        <div className="preview-card">
+          <StatusMark status="draft" />
+          <strong className={state.title.trim() ? undefined : "is-empty"}>{state.title.trim() || "Untitled"}</strong>
+          {hasFile && targetBytes ? (
+            <>
+              <ByteLine fileName={state.fileName} byteLength={state.byteLength} targetBytes={targetBytes} />
+              <SizeBar byteLength={state.byteLength} targetBytes={targetBytes} />
+            </>
+          ) : (
+            <span className="preview-blank" aria-hidden="true" />
+          )}
+          <span className="preview-reward">
+            <span className="amount">{state.rewardAmount || "0"}</span>
+            <span className="unit">{unit}</span>
+          </span>
         </div>
-      </div>
-
-      <div className="sheet-actions">
-        <button className="button" type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save draft"}
+        {fundable[state.rewardNetwork] ? null : <p className="side-note">Hedera can't be funded yet.</p>}
+        <button className="button is-block" type="submit" disabled={saving}>
+          {saving ? "Saving…" : props.mode === "create" ? "Save draft" : "Save changes"}
         </button>
-        <Link className="button secondary" to={props.mode === "create" ? "/" : `/bounties/${id}`}>
-          Cancel
-        </Link>
-      </div>
+        <p className="side-note">
+          <Icon name="lock" />
+          Nothing is public or paid until you publish.
+        </p>
+      </aside>
     </form>
   );
+}
+
+function targetPresets(byteLength: number, gzipSize: number | null): Array<{ label: string; bytes: number }> {
+  if (gzipSize == null) return [];
+  const list = [
+    { label: "Beat gzip 5%", bytes: Math.floor(gzipSize * 0.95) },
+    { label: "Beat gzip 15%", bytes: Math.floor(gzipSize * 0.85) },
+    { label: "Match gzip", bytes: gzipSize },
+  ];
+  return list.filter((item) => item.bytes > 0 && item.bytes <= Math.max(byteLength, gzipSize));
 }
 
 function emptyForm(): FormState {
@@ -278,48 +544,50 @@ function emptyForm(): FormState {
   deadline.setMinutes(0, 0, 0);
   return {
     title: "",
-    requirements: "",
-    inputs: "",
-    acceptanceCriteria: "",
+    titleTouched: false,
     rewardAmount: "",
     rewardNetwork: "sepolia",
-    verifierKind: "deterministic",
-    verifierName: "",
-    verifierDetails: "",
+    verifier: "compression",
+    fileName: "",
+    fileBase64: "",
+    byteLength: 0,
+    targetBytes: "",
     deadline: toDateTimeLocalValue(deadline.toISOString()),
   };
 }
 
-function bountyToForm(bounty: BountyDraftInput & { deadline: string }): FormState {
+function bountyToForm(bounty: Bounty): FormState {
   return {
     title: bounty.title,
-    requirements: bounty.requirements,
-    inputs: bounty.inputs,
-    acceptanceCriteria: bounty.acceptanceCriteria,
+    titleTouched: true,
     rewardAmount: bounty.rewardAmount,
     rewardNetwork: bounty.rewardNetwork,
-    verifierKind: bounty.verifier.kind,
-    verifierName: bounty.verifier.name,
-    verifierDetails: bounty.verifier.details,
+    verifier: bounty.verifier,
+    fileName: bounty.task?.fileName ?? "",
+    fileBase64: "",
+    byteLength: bounty.task?.byteLength ?? 0,
+    targetBytes: bounty.task ? String(bounty.task.targetBytes) : "",
     deadline: toDateTimeLocalValue(bounty.deadline),
   };
 }
 
-function toInput(state: FormState): BountyDraftInput {
-  return {
+function toInput(state: FormState): BountyUpdateInput {
+  const target = state.targetBytes.trim();
+  const input: BountyUpdateInput = {
     title: state.title,
-    requirements: state.requirements,
-    inputs: state.inputs,
-    acceptanceCriteria: state.acceptanceCriteria,
     rewardAmount: state.rewardAmount,
     rewardNetwork: state.rewardNetwork,
-    verifier: {
-      kind: state.verifierKind,
-      name: state.verifierName,
-      details: state.verifierDetails,
-    },
+    verifier: state.verifier,
+    fileName: state.fileName,
+    targetBytes: target ? Number(target) : Number.NaN,
     deadline: deadlineToIso(state.deadline),
   };
+  if (state.fileBase64) input.fileBase64 = state.fileBase64;
+  return input;
+}
+
+function fileNameOf(name: string): string {
+  return name.split(/[/\\]/).pop()?.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 180) ?? "";
 }
 
 function focusFirstInvalid() {

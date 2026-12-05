@@ -1,4 +1,4 @@
-import { decodeBase64, textToBytes, verifyCompression } from "@dito/verifier";
+import { decodeBase64, verifyCompression } from "@dito/verifier";
 import { submissionKey } from "@dito/chain";
 import type { Submission } from "@dito/model";
 import type { Env } from "./env";
@@ -10,6 +10,7 @@ import {
   getAttempt,
   getEditable,
   insertSubmission,
+  readPayload,
   reserveWinner,
 } from "./records";
 
@@ -19,7 +20,7 @@ export async function submitArtifact(
 ): Promise<{ status: number; body: { submission?: Submission; error?: string } }> {
   const bounty = await getEditable(env.DB, input.bountyId);
   if (!bounty) return { status: 404, body: { error: "Bounty not found" } };
-  if (!bounty.compression?.text) return { status: 409, body: { error: "This bounty has no compression input." } };
+  if (!bounty.task) return { status: 409, body: { error: "This bounty has no file to check." } };
 
   const attempt = await getAttempt(env.DB, input.bountyId, input.attemptId);
   if (!attempt || attempt.agentAddress !== input.agentAddress) return { status: 404, body: { error: "Attempt not found" } };
@@ -76,8 +77,9 @@ export async function submitArtifact(
     return { status: 201, body: { submission } };
   }
 
-  const payload = textToBytes(bounty.compression.text);
-  const verdict = await verifyCompression(payload, artifact, bounty.compression.targetBytes);
+  const payload = await readPayload(env.DB, bounty.id);
+  if (!payload) return { status: 409, body: { error: "This bounty has no file to check." } };
+  const verdict = await verifyCompression(payload, artifact, bounty.task.targetBytes);
   if (!verdict.ok) {
     const submission = await insertSubmission(env.DB, {
       id: crypto.randomUUID(),

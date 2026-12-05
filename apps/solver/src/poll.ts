@@ -1,11 +1,12 @@
 import { submissionKey } from "@dito/chain";
 import type { BountyDetail, Submission } from "@dito/model";
-import { compressGzip, encodeBase64, textToBytes } from "@dito/verifier";
+import { compressGzip, encodeBase64 } from "@dito/verifier";
 
 export type SolverApi = {
   address: string;
   listFunded(): Promise<Array<{ id: string }>>;
   getBounty(id: string): Promise<BountyDetail>;
+  getFile(id: string): Promise<Uint8Array>;
   register(): Promise<void>;
   startAttempt(id: string): Promise<{ id: string; submissions: Submission[] }>;
   submit(bountyId: string, attemptId: string, artifactBase64: string): Promise<Submission>;
@@ -17,7 +18,7 @@ export async function pollOnce(api: SolverApi, limits?: { maxSubmissions?: numbe
   const notes: string[] = [];
   for (const item of open) {
     const bounty = await api.getBounty(item.id);
-    if (bounty.status !== "funded" || !bounty.compression?.text) continue;
+    if (bounty.status !== "funded" || !bounty.task) continue;
     if (Date.parse(bounty.deadline) <= Date.now()) continue;
 
     const note = await solveOne(api, bounty, limits?.maxSubmissions);
@@ -27,9 +28,8 @@ export async function pollOnce(api: SolverApi, limits?: { maxSubmissions?: numbe
 }
 
 async function solveOne(api: SolverApi, bounty: BountyDetail, maxSubmissions?: number): Promise<string | null> {
-  const text = bounty.compression?.text;
-  const target = bounty.compression?.targetBytes;
-  if (!text || target == null) return null;
+  const target = bounty.task?.targetBytes;
+  if (target == null) return null;
 
   let attempt = bounty.attempts.find((item) => item.agentAddress.toLowerCase() === api.address.toLowerCase());
   if (!attempt) {
@@ -38,7 +38,7 @@ async function solveOne(api: SolverApi, bounty: BountyDetail, maxSubmissions?: n
   }
   if (attempt.submissions.some((submission) => submission.verdict === "accepted")) return null;
 
-  const raw = textToBytes(text);
+  const raw = await api.getFile(bounty.id);
   const rawHash = submissionKey(raw);
   const submissions = [...attempt.submissions];
   let submittedNow = false;

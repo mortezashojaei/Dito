@@ -1,3 +1,4 @@
+import { encodeBase64, textToBytes } from "@dito/verifier";
 import { applyD1Migrations, type D1Migration } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -5,19 +6,17 @@ import { app } from "../src/worker/app";
 
 const testEnv = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] };
 
+const sample = textToBytes("Dito sample");
+
 function draft(overrides: Record<string, unknown> = {}) {
   return {
     title: "Compress the sample archive",
-    requirements: "Produce a smaller file that decompresses to the original bytes.",
-    inputs: "One binary file, supplied when the bounty is funded.",
-    acceptanceCriteria: "The decoded output matches the original, under the target size.",
     rewardAmount: "0.05",
     rewardNetwork: "sepolia",
-    verifier: {
-      kind: "deterministic",
-      name: "Decompression check",
-      details: "Run the reference decoder and compare the bytes.",
-    },
+    verifier: "compression",
+    fileName: "sample.txt",
+    fileBase64: encodeBase64(sample),
+    targetBytes: 80,
     deadline: new Date(Date.now() + 86_400_000).toISOString(),
     ...overrides,
   };
@@ -67,7 +66,7 @@ describe("bounty drafts", () => {
     const wrong = await patchDraft(bounty.id, { title: "Stolen" }, "not-the-token");
     expect(wrong.status).toBe(403);
 
-    const updated = await patchDraft(bounty.id, { title: "Compress it further" }, editToken);
+    const updated = await patchDraft(bounty.id, { title: "Compress it further", fileBase64: undefined }, editToken);
     expect(updated.status).toBe(200);
     const updatedBody = await updated.json<{ bounty: { title: string; createdAt: string; status: string } }>();
     expect(updatedBody.bounty.title).toBe("Compress it further");
@@ -77,6 +76,11 @@ describe("bounty drafts", () => {
     const detail = await app.request(`https://dito.test/api/bounties/${bounty.id}`, {}, testEnv);
     const detailBody = await detail.json<{ bounty: { title: string } }>();
     expect(detailBody.bounty.title).toBe("Compress it further");
+
+    const file = await app.request(`https://dito.test/api/bounties/${bounty.id}/file`, {}, testEnv);
+    expect(file.status).toBe(200);
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(sample);
+    expect(file.headers.get("content-disposition")).toContain("sample.txt");
   });
 
   it("rejects an invalid draft and an unknown bounty", async () => {

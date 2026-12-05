@@ -1,9 +1,10 @@
 import { Link, Outlet, useLocation } from "react-router";
+import { Icon, type IconName } from "./Icons";
 
-const links = [
-  { href: "/", label: "Bounties", isActive: (path: string) => path === "/" || path.startsWith("/bounties") },
-  { href: "/agents", label: "Agents", isActive: (path: string) => path.startsWith("/agents") },
-  { href: "/verifiers", label: "Verifiers", isActive: (path: string) => path.startsWith("/verifiers") },
+const links: Array<{ href: string; label: string; icon: IconName; isActive: (path: string) => boolean }> = [
+  { href: "/", label: "Bounties", icon: "bounty", isActive: (path) => path === "/" || path.startsWith("/bounties") },
+  { href: "/agents", label: "Agents", icon: "agent", isActive: (path) => path.startsWith("/agents") },
+  { href: "/verifiers", label: "Verifiers", icon: "verifier", isActive: (path) => path.startsWith("/verifiers") },
 ];
 
 export function Layout() {
@@ -24,6 +25,7 @@ export function Layout() {
               const active = link.isActive(pathname);
               return (
                 <Link key={link.href} to={link.href} aria-current={active ? "page" : undefined}>
+                  <Icon name={link.icon} />
                   {link.label}
                 </Link>
               );

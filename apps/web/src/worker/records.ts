@@ -1,40 +1,39 @@
 import {
   bountyStatuses,
+  bountyVerifierInfo,
   compressionVerifier,
   type ActivityEvent,
   agentPresence,
   type AgentProfile,
   type Attempt,
+  type BountyVerifier,
   type HostedLaunch,
   type RewardNetwork,
   type VerifierCheck,
+  type VerifierStats,
   type Bounty,
   type BountyDetail,
   type BountyDraftInput,
   type BountyStatus,
+  type BountyUpdateInput,
   type Submission,
-  type VerifierKind,
 } from "@dito/model";
+import { decodeBase64, textToBytes } from "@dito/verifier";
 
-const summaryColumns = `id, title, requirements, inputs, acceptance_criteria, reward_amount, reward_network,
-  verifier_kind, verifier_name, verifier_details, deadline, status, created_at, updated_at,
-  payload_bytes, target_bytes, verifier_address, requester_address, fund_tx, claim_tx, refund_tx, winner_submission_id`;
+const summaryColumns = `id, title, reward_amount, reward_network, verifier_kind, deadline, status, created_at, updated_at,
+  payload_filename, payload_bytes, target_bytes, verifier_address, requester_address, fund_tx, claim_tx, refund_tx, winner_submission_id`;
 
 type BountyRow = {
   id: string;
   title: string;
-  requirements: string;
-  inputs: string;
-  acceptance_criteria: string;
   reward_amount: string;
   reward_network: RewardNetwork;
-  verifier_kind: VerifierKind;
-  verifier_name: string;
-  verifier_details: string;
+  verifier_kind: string;
   deadline: string;
   status: string;
   created_at: string;
   updated_at: string;
+  payload_filename: string | null;
   payload_text?: string | null;
   payload_bytes: number | null;
   target_bytes: number | null;
@@ -76,42 +75,62 @@ export async function listBounties(db: D1Database, status?: BountyStatus): Promi
     : `SELECT ${summaryColumns} FROM bounties ORDER BY updated_at DESC, id DESC LIMIT 100`;
   const statement = status ? db.prepare(query).bind(status) : db.prepare(query);
   const { results } = await statement.all<BountyRow>();
-  return results.map((row) => toBounty(row, false));
+  return results.map((row) => toBounty(row));
 }
 
 export async function bountyDetail(db: D1Database, id: string): Promise<BountyDetail | null> {
-  const bounty = await getBounty(db, id, true);
+  const bounty = await getBounty(db, id);
   if (!bounty) return null;
   const [attempts, events] = await Promise.all([listAttempts(db, id), listEvents(db, id)]);
   return { ...bounty, attempts, events };
 }
 
-export async function getBounty(db: D1Database, id: string, includeText: boolean): Promise<Bounty | null> {
+export async function getBounty(db: D1Database, id: string): Promise<Bounty | null> {
   if (id.length > 80) return null;
-  const columns = includeText ? `${summaryColumns}, payload_text` : summaryColumns;
-  const row = await db.prepare(`SELECT ${columns} FROM bounties WHERE id = ?`).bind(id).first<BountyRow>();
-  return row ? toBounty(row, includeText) : null;
+  const row = await db.prepare(`SELECT ${summaryColumns} FROM bounties WHERE id = ?`).bind(id).first<BountyRow>();
+  return row ? toBounty(row) : null;
 }
 
 export async function getEditable(db: D1Database, id: string): Promise<EditableBounty | null> {
   if (id.length > 80) return null;
   const row = await db
-    .prepare(`SELECT ${summaryColumns}, payload_text, edit_token_hash FROM bounties WHERE id = ?`)
+    .prepare(`SELECT ${summaryColumns}, edit_token_hash FROM bounties WHERE id = ?`)
     .bind(id)
     .first<BountyRow>();
   if (!row || !row.edit_token_hash) return null;
-  return { ...toBounty(row, true), editTokenHash: row.edit_token_hash, winnerSubmissionId: row.winner_submission_id };
+  return { ...toBounty(row), editTokenHash: row.edit_token_hash, winnerSubmissionId: row.winner_submission_id };
 }
 
-export function draftRecord(id: string, draft: BountyDraftInput, createdAt: string, updatedAt: string): Bounty {
+export async function readPayload(db: D1Database, id: string): Promise<Uint8Array | null> {
+  if (id.length > 80) return null;
+  const row = await db
+    .prepare("SELECT payload_base64, payload_text FROM bounties WHERE id = ?")
+    .bind(id)
+    .first<{ payload_base64: string | null; payload_text: string | null }>();
+  if (!row) return null;
+  if (row.payload_base64) return decodeBase64(row.payload_base64);
+  if (row.payload_text) return textToBytes(row.payload_text);
+  return null;
+}
+
+export function draftRecord(
+  id: string,
+  draft: BountyDraftInput | BountyUpdateInput,
+  byteLength: number,
+  createdAt: string,
+  updatedAt: string,
+): Bounty {
   return {
-    ...draft,
-    deadline: new Date(draft.deadline).toISOString(),
     id,
+    title: draft.title,
+    rewardAmount: draft.rewardAmount,
+    rewardNetwork: draft.rewardNetwork,
+    deadline: new Date(draft.deadline).toISOString(),
+    verifier: draft.verifier,
+    task: { fileName: draft.fileName, byteLength, targetBytes: draft.targetBytes },
     status: "draft",
     createdAt,
     updatedAt,
-    compression: null,
     verifierAddress: null,
     requesterAddress: null,
     fundTx: null,
@@ -120,30 +139,37 @@ export function draftRecord(id: string, draft: BountyDraftInput, createdAt: stri
   };
 }
 
-export async function insertDraft(db: D1Database, bounty: Bounty, editTokenHash: string): Promise<boolean> {
+export async function insertDraft(db: D1Database, bounty: Bounty, editTokenHash: string, fileBase64: string): Promise<boolean> {
+  if (!bounty.task) return false;
+  const copy = storedCopy(bounty.verifier);
   try {
     await db
       .prepare(
         `INSERT INTO bounties (
           id, title, requirements, inputs, acceptance_criteria, reward_amount, reward_network,
-          verifier_kind, verifier_name, verifier_details, deadline, status, created_at, updated_at, edit_token_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+          verifier_kind, verifier_name, verifier_details, deadline, status, created_at, updated_at, edit_token_hash,
+          payload_base64, payload_filename, payload_bytes, target_bytes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         bounty.id,
         bounty.title,
-        bounty.requirements,
-        bounty.inputs,
-        bounty.acceptanceCriteria,
+        copy.check,
+        bounty.task.fileName,
+        copy.check,
         bounty.rewardAmount,
         bounty.rewardNetwork,
-        bounty.verifier.kind,
-        bounty.verifier.name,
-        bounty.verifier.details,
+        bounty.verifier,
+        copy.label,
+        copy.check,
         bounty.deadline,
         bounty.createdAt,
         bounty.updatedAt,
         editTokenHash,
+        fileBase64,
+        bounty.task.fileName,
+        bounty.task.byteLength,
+        bounty.task.targetBytes,
       )
       .run();
     return true;
@@ -153,30 +179,60 @@ export async function insertDraft(db: D1Database, bounty: Bounty, editTokenHash:
   }
 }
 
-export async function updateDraft(db: D1Database, bounty: Bounty): Promise<boolean> {
+export async function updateDraft(db: D1Database, bounty: Bounty, fileBase64: string | null): Promise<boolean> {
+  if (!bounty.task) return false;
+  const copy = storedCopy(bounty.verifier);
   try {
-    const result = await db
-      .prepare(
-        `UPDATE bounties SET
-          title = ?, requirements = ?, inputs = ?, acceptance_criteria = ?, reward_amount = ?, reward_network = ?,
-          verifier_kind = ?, verifier_name = ?, verifier_details = ?, deadline = ?, updated_at = ?
-        WHERE id = ? AND status = 'draft'`,
-      )
-      .bind(
-        bounty.title,
-        bounty.requirements,
-        bounty.inputs,
-        bounty.acceptanceCriteria,
-        bounty.rewardAmount,
-        bounty.rewardNetwork,
-        bounty.verifier.kind,
-        bounty.verifier.name,
-        bounty.verifier.details,
-        bounty.deadline,
-        bounty.updatedAt,
-        bounty.id,
-      )
-      .run();
+    const result = fileBase64
+      ? await db
+          .prepare(
+            `UPDATE bounties SET
+              title = ?, requirements = ?, inputs = ?, acceptance_criteria = ?, reward_amount = ?, reward_network = ?,
+              verifier_kind = ?, verifier_name = ?, verifier_details = ?, deadline = ?, updated_at = ?,
+              payload_text = NULL, payload_base64 = ?, payload_filename = ?, payload_bytes = ?, target_bytes = ?
+            WHERE id = ? AND status = 'draft'`,
+          )
+          .bind(
+            bounty.title,
+            copy.check,
+            bounty.task.fileName,
+            copy.check,
+            bounty.rewardAmount,
+            bounty.rewardNetwork,
+            bounty.verifier,
+            copy.label,
+            copy.check,
+            bounty.deadline,
+            bounty.updatedAt,
+            fileBase64,
+            bounty.task.fileName,
+            bounty.task.byteLength,
+            bounty.task.targetBytes,
+            bounty.id,
+          )
+          .run()
+      : await db
+          .prepare(
+            `UPDATE bounties SET
+              title = ?, requirements = ?, acceptance_criteria = ?, reward_amount = ?, reward_network = ?,
+              verifier_kind = ?, verifier_name = ?, verifier_details = ?, deadline = ?, updated_at = ?, target_bytes = ?
+            WHERE id = ? AND status = 'draft'`,
+          )
+          .bind(
+            bounty.title,
+            copy.check,
+            copy.check,
+            bounty.rewardAmount,
+            bounty.rewardNetwork,
+            bounty.verifier,
+            copy.label,
+            copy.check,
+            bounty.deadline,
+            bounty.updatedAt,
+            bounty.task.targetBytes,
+            bounty.id,
+          )
+          .run();
     return (result.meta.changes ?? 0) > 0;
   } catch (error) {
     console.error(error);
@@ -184,29 +240,20 @@ export async function updateDraft(db: D1Database, bounty: Bounty): Promise<boole
   }
 }
 
-export async function markPublished(
-  db: D1Database,
-  input: { id: string; text: string; byteLength: number; targetBytes: number; verifierAddress: string; updatedAt: string },
-): Promise<boolean> {
+export async function markPublished(db: D1Database, input: { id: string; verifierAddress: string; updatedAt: string }): Promise<boolean> {
   const result = await db
     .prepare(
       `UPDATE bounties SET
-        status = 'published', payload_text = ?, payload_bytes = ?, target_bytes = ?,
-        verifier_kind = 'deterministic', verifier_name = ?, verifier_details = ?, verifier_address = ?, updated_at = ?
-      WHERE id = ? AND status = 'draft'`,
+        status = 'published', verifier_name = ?, verifier_details = ?, verifier_address = ?, updated_at = ?
+      WHERE id = ? AND status = 'draft' AND payload_bytes IS NOT NULL AND target_bytes IS NOT NULL`,
     )
-    .bind(
-      input.text,
-      input.byteLength,
-      input.targetBytes,
-      compressionVerifier.name,
-      compressionVerifier.details,
-      input.verifierAddress,
-      input.updatedAt,
-      input.id,
-    )
+    .bind(compressionVerifier.name, compressionVerifier.details, input.verifierAddress, input.updatedAt, input.id)
     .run();
   return (result.meta.changes ?? 0) > 0;
+}
+
+function storedCopy(verifier: BountyVerifier) {
+  return bountyVerifierInfo[verifier];
 }
 
 export async function listAgents(db: D1Database, now = Date.now()): Promise<AgentProfile[]> {
@@ -241,13 +288,28 @@ export async function recentChecks(db: D1Database): Promise<VerifierCheck[]> {
     .prepare(
       `SELECT s.verdict, s.reason, s.created_at, b.id AS bounty_id, b.title
        FROM submissions s JOIN bounties b ON b.id = s.bounty_id
-       ORDER BY s.created_at DESC LIMIT 8`,
+       ORDER BY s.created_at DESC LIMIT 24`,
     )
     .all<{ verdict: string; reason: string | null; created_at: string; bounty_id: string; title: string }>();
   return results.flatMap((row) => {
     if (row.verdict !== "accepted" && row.verdict !== "rejected") return [];
     return [{ bountyId: row.bounty_id, title: row.title, verdict: row.verdict, reason: row.reason, createdAt: row.created_at }];
   });
+}
+
+export async function checkStats(db: D1Database): Promise<VerifierStats> {
+  const row = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM submissions) AS checks,
+         (SELECT COUNT(*) FROM submissions WHERE verdict = 'accepted') AS accepted,
+         (SELECT COUNT(*) FROM bounties WHERE status = 'funded') AS live,
+         (SELECT COUNT(*) FROM bounties WHERE status = 'paid') AS paid`,
+    )
+    .first<{ checks: number; accepted: number; live: number; paid: number }>();
+  const checks = row?.checks ?? 0;
+  const accepted = row?.accepted ?? 0;
+  return { checks, accepted, rejected: checks - accepted, live: row?.live ?? 0, paid: row?.paid ?? 0 };
 }
 
 export async function activeHosted(db: D1Database): Promise<HostedLaunch | null> {
@@ -618,7 +680,7 @@ export async function addPublishedEvent(db: D1Database, bountyId: string): Promi
   await addEvent(db, {
     bountyId,
     kind: "published",
-    summary: "The compression check is fixed.",
+    summary: "The file and target size are fixed.",
     txHash: null,
     dedupe: `published:${bountyId}`,
   });
@@ -733,30 +795,23 @@ function toSubmission(row: SubmissionRow): Submission {
   };
 }
 
-function toBounty(row: BountyRow, includeText: boolean): Bounty {
+function toBounty(row: BountyRow): Bounty {
   const status = bountyStatuses.find((item) => item === row.status);
   if (!status) throw new Error("Unknown bounty status");
   return {
     id: row.id,
     title: row.title,
-    requirements: row.requirements,
-    inputs: row.inputs,
-    acceptanceCriteria: row.acceptance_criteria,
     rewardAmount: row.reward_amount,
     rewardNetwork: row.reward_network,
-    verifier: {
-      kind: row.verifier_kind,
-      name: row.verifier_name,
-      details: row.verifier_details,
-    },
     deadline: row.deadline,
+    verifier: "compression",
+    task:
+      row.payload_bytes == null || row.target_bytes == null
+        ? null
+        : { fileName: row.payload_filename || "payload.txt", byteLength: row.payload_bytes, targetBytes: row.target_bytes },
     status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    compression:
-      row.payload_bytes == null || row.target_bytes == null
-        ? null
-        : { text: includeText ? (row.payload_text ?? null) : null, byteLength: row.payload_bytes, targetBytes: row.target_bytes },
     verifierAddress: row.verifier_address,
     requesterAddress: row.requester_address,
     fundTx: row.fund_tx,
