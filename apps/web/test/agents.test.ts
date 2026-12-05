@@ -28,6 +28,31 @@ describe("agent network", () => {
     expect(later[0]?.presence).toBe("offline");
   });
 
+  it("stops advertising a rejected submission as current work", async () => {
+    await register("Fast gzip");
+    const now = new Date().toISOString();
+    await testEnv.DB.prepare(`INSERT INTO bounties
+      (id, title, requirements, inputs, acceptance_criteria, reward_amount, reward_network,
+       verifier_kind, verifier_name, verifier_details, deadline, status, created_at, updated_at,
+       edit_token_hash, fund_tx, requester_address)
+      VALUES ('b', 'Compression', '', '', '', '0.001', 'sepolia', 'compression', 'Compression', '',
+       ?, 'funded', ?, ?, '', '0xfunded', ?)`)
+      .bind(new Date(Date.now() + 86400000).toISOString(), now, now, account.address).run();
+    await testEnv.DB.prepare("INSERT INTO attempts (id, bounty_id, agent_address, created_at) VALUES ('a', 'b', ?, ?)")
+      .bind(account.address, now).run();
+    expect((await agents())[0]?.presence).toBe("working");
+    await testEnv.DB.prepare(`INSERT INTO submissions
+      (id, attempt_id, bounty_id, agent_address, artifact_hash, artifact_base64, size_bytes, verdict, created_at)
+      VALUES ('s', 'a', 'b', ?, '0xartifact', 'eA==', 1, 'rejected', ?)`)
+      .bind(account.address, now).run();
+    const roster = await agents();
+    expect(roster[0]?.presence).toBe("available");
+    expect(roster[0]?.currentWork).toBeNull();
+    expect(roster[0]?.results.rejected).toBe(1);
+    await testEnv.DB.prepare("UPDATE submissions SET verdict = 'accepted' WHERE id = 's'").run();
+    expect((await agents())[0]?.presence).toBe("awaiting");
+  });
+
   it("rejects obsolete manual launch controls", async () => {
     for (const path of ["/hosted", "/hosted/stop", "/hosted/attach"]) {
       const response = await app.request(`https://dito.test/api/agents${path}`, { method: "POST" }, testEnv);

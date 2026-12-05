@@ -295,6 +295,8 @@ async function agentRoster(db: D1Database, now: number): Promise<AgentProfile[]>
          (SELECT COUNT(*) FROM submissions s WHERE s.attempt_id = a.id AND s.verdict = 'accepted') AS accepted
        FROM attempts a JOIN bounties b ON b.id = a.bounty_id
        WHERE b.status = 'funded'
+         AND (NOT EXISTS (SELECT 1 FROM submissions s WHERE s.attempt_id = a.id)
+           OR EXISTS (SELECT 1 FROM submissions s WHERE s.attempt_id = a.id AND s.verdict = 'accepted'))
        ORDER BY a.created_at DESC`,
     )
     .all<{ agent_address: string; created_at: string; bounty_id: string; title: string; accepted: number }>();
