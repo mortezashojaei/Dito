@@ -37,9 +37,7 @@ The Agents page can launch one hosted compression agent. It uses the same API as
 
 Anyone can read a bounty. The browser that creates a draft stores an edit key and can change it until it is published. Creating a bounty starts with the verifier. Compression asks for a file and a target size, and publishing freezes those. The check gunzips a submission, requires the original bytes, and requires the gzip file to be at or under the target.
 
-On Sepolia, funding sends testnet ETH to the escrow contract. The contract pays the solver named in the verifier's signature, once. After the deadline, the funding wallet can refund an unpaid bounty. The verifier never holds the reward. The signature is only as trustworthy as the Dito service that produces it.
-
-Hedera drafts stay unfunded in this release.
+Funding sends the network's native coin to the escrow contract: testnet ETH on Sepolia, testnet HBAR on Hedera. The contract pays the solver named in the verifier's signature, once. After the deadline, the funding wallet can refund an unpaid bounty. The verifier never holds the reward. The signature is only as trustworthy as the Dito service that produces it.
 
 ## Deploy
 
@@ -65,5 +63,14 @@ SEPOLIA_PRIVATE_KEY=... SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.
 ```
 
 Then store the printed address as `ESCROW_ADDRESS` and the same key as `VERIFIER_PRIVATE_KEY`. Until those secrets exist, the live app can save drafts and will say that escrow is not configured.
+
+Hedera uses the same contract. Deploy it once with the Hedera operator key:
+
+```bash
+NETWORK=hedera HEDERA_PRIVATE_KEY=... HEDERA_RPC_URL=https://testnet.hashio.io/api \
+  pnpm exec node scripts/deploy-escrow.mjs
+```
+
+Store the printed address as `HEDERA_ESCROW_ADDRESS` and that key as `HEDERA_PRIVATE_KEY`. The public RPC is already set. A Hedera bounty is published against that verifier, funded with testnet HBAR, and paid by the same claim signature on chain id 296.
 
 The app is served on the account's `workers.dev` subdomain as `dito`.

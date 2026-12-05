@@ -24,7 +24,8 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
   const [pending, setPending] = useState(false);
   const unit = rewardNetworkInfo[bounty.rewardNetwork].unit;
   const reward = `${bounty.rewardAmount} ${unit}`;
-  const ready = Boolean(config?.ready);
+  const settlement = bounty.rewardNetwork === "hedera-testnet" ? config?.hedera : config;
+  const ready = Boolean(settlement?.ready);
 
   const step = describe();
   if (!step) return null;
@@ -85,14 +86,14 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
       case "draft": {
         if (!token) return { tone: "quiet", icon: "draft", title: "Draft", line: "Not published yet." };
         if (!bounty.task) return { tone: "act", icon: "file", title: "Add a file and target", link: { label: "Edit", to: `/bounties/${bounty.id}/edit` } };
-        if (bounty.rewardNetwork !== "sepolia" || bounty.verifier !== "compression") {
-          return { tone: "quiet", icon: "lock", title: "Saved as a draft", line: "Only Sepolia can be funded for now.", link: { label: "Edit", to: `/bounties/${bounty.id}/edit` } };
+        if (bounty.verifier !== "compression") {
+          return { tone: "quiet", icon: "lock", title: "Saved as a draft", line: "Only compression can be funded.", link: { label: "Edit", to: `/bounties/${bounty.id}/edit` } };
         }
         return {
           tone: "act",
           icon: "lock",
           title: "Ready to publish",
-          line: ready ? "Locks the file and target." : "Escrow isn't set up here.",
+          line: ready ? "Locks the file and target." : `${bounty.rewardNetwork === "hedera-testnet" ? "Hedera" : "Sepolia"} escrow isn't set up here.`,
           link: { label: "Edit", to: `/bounties/${bounty.id}/edit` },
           action: { label: "Publish", busy: "Publishing…", disabled: !ready, run: publish },
         };
@@ -142,11 +143,11 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
   }
 
   async function fund() {
-    if (!config?.ready || !config.escrowAddress || !bounty.verifierAddress) {
+    if (!settlement?.ready || !settlement.escrowAddress || !bounty.verifierAddress) {
       setError("Escrow isn't set up here.");
       return;
     }
-    if (config.mode === "memory") {
+    if (config?.mode === "memory" && bounty.rewardNetwork !== "hedera-testnet") {
       if (!token) {
         setError("Fund this local bounty from the browser that made it.");
         return;
@@ -155,21 +156,22 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
       return;
     }
     const txHash = await fundWithWallet({
-      escrow: config.escrowAddress,
+      escrow: settlement.escrowAddress,
       bountyId: bounty.id,
       verifier: bounty.verifierAddress as `0x${string}`,
       rewardAmount: bounty.rewardAmount,
       deadline: bounty.deadline,
+      network: bounty.rewardNetwork,
     });
     props.onChange(await confirmFunding(bounty.id, txHash));
   }
 
   async function refund() {
-    if (!config?.escrowAddress) {
+    if (!settlement?.escrowAddress) {
       setError("Escrow isn't set up here.");
       return;
     }
-    if (config.mode === "memory") {
+    if (config?.mode === "memory" && bounty.rewardNetwork !== "hedera-testnet") {
       if (!token) {
         setError("Refund this local bounty from the browser that made it.");
         return;
@@ -177,7 +179,7 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
       props.onChange(await refundLocally(bounty.id, token));
       return;
     }
-    const txHash = await refundWithWallet({ escrow: config.escrowAddress, bountyId: bounty.id });
+    const txHash = await refundWithWallet({ escrow: settlement.escrowAddress, bountyId: bounty.id, network: bounty.rewardNetwork });
     props.onChange(await confirmRefund(bounty.id, txHash));
   }
 }

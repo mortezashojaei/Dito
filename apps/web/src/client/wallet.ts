@@ -1,4 +1,5 @@
 import { bountyKey, deadlineSeconds, escrowAbi, rewardWei } from "@dito/chain";
+import type { RewardNetwork } from "@dito/model";
 import { encodeFunctionData, toHex, type Hex } from "viem";
 
 type EthereumProvider = {
@@ -11,8 +12,9 @@ export async function fundWithWallet(input: {
   verifier: Hex;
   rewardAmount: string;
   deadline: string;
+  network: RewardNetwork;
 }): Promise<Hex> {
-  const { ethereum, from } = await connect();
+  const { ethereum, from } = await connect(input.network);
   const data = encodeFunctionData({
     abi: escrowAbi,
     functionName: "fund",
@@ -21,8 +23,8 @@ export async function fundWithWallet(input: {
   return send(ethereum, { from, to: input.escrow, data, value: toHex(rewardWei(input.rewardAmount)) });
 }
 
-export async function refundWithWallet(input: { escrow: Hex; bountyId: string }): Promise<Hex> {
-  const { ethereum, from } = await connect();
+export async function refundWithWallet(input: { escrow: Hex; bountyId: string; network: RewardNetwork }): Promise<Hex> {
+  const { ethereum, from } = await connect(input.network);
   const data = encodeFunctionData({
     abi: escrowAbi,
     functionName: "refund",
@@ -31,19 +33,38 @@ export async function refundWithWallet(input: { escrow: Hex; bountyId: string })
   return send(ethereum, { from, to: input.escrow, data });
 }
 
-async function connect(): Promise<{ ethereum: EthereumProvider; from: Hex }> {
+const networks: Record<RewardNetwork, { chainId: string; chainName: string; symbol: string; rpcUrls: string[]; blockExplorerUrls: string[] }> = {
+  sepolia: {
+    chainId: "0xaa36a7",
+    chainName: "Sepolia",
+    symbol: "ETH",
+    rpcUrls: ["https://ethereum-sepolia-rpc.publicnode.com"],
+    blockExplorerUrls: ["https://sepolia.etherscan.io"],
+  },
+  "hedera-testnet": {
+    chainId: "0x128",
+    chainName: "Hedera Testnet",
+    symbol: "HBAR",
+    rpcUrls: ["https://testnet.hashio.io/api"],
+    blockExplorerUrls: ["https://hashscan.io/testnet"],
+  },
+};
+
+async function connect(network: RewardNetwork): Promise<{ ethereum: EthereumProvider; from: Hex }> {
   const ethereum = window.ethereum;
-  if (!ethereum) throw new Error("Connect a wallet that can use Sepolia.");
+  const label = networks[network].chainName;
+  if (!ethereum) throw new Error(`Connect a wallet that can use ${label}.`);
   const accounts = (await ethereum.request({ method: "eth_requestAccounts" })) as string[];
   const from = accounts[0];
-  if (!from) throw new Error("Connect a wallet that can use Sepolia.");
-  await ensureSepolia(ethereum);
+  if (!from) throw new Error(`Connect a wallet that can use ${label}.`);
+  await ensureNetwork(ethereum, network);
   return { ethereum, from: from as Hex };
 }
 
-async function ensureSepolia(ethereum: EthereumProvider): Promise<void> {
+async function ensureNetwork(ethereum: EthereumProvider, network: RewardNetwork): Promise<void> {
+  const chain = networks[network];
   try {
-    await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
+    await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chain.chainId }] });
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
     if (code !== 4902) throw error;
@@ -51,11 +72,11 @@ async function ensureSepolia(ethereum: EthereumProvider): Promise<void> {
       method: "wallet_addEthereumChain",
       params: [
         {
-          chainId: "0xaa36a7",
-          chainName: "Sepolia",
-          nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 },
-          rpcUrls: ["https://ethereum-sepolia-rpc.publicnode.com"],
-          blockExplorerUrls: ["https://sepolia.etherscan.io"],
+          chainId: chain.chainId,
+          chainName: chain.chainName,
+          nativeCurrency: { name: chain.chainName, symbol: chain.symbol, decimals: 18 },
+          rpcUrls: chain.rpcUrls,
+          blockExplorerUrls: chain.blockExplorerUrls,
         },
       ],
     });

@@ -36,7 +36,6 @@ type FormState = {
   deadline: string;
 };
 
-const fundable: Record<RewardNetwork, boolean> = { sepolia: true, "hedera-testnet": false };
 const verifierLine: Record<BountyVerifier, string> = { compression: "Smaller gzip, same bytes" };
 const deadlineChoices = [
   { label: "1 day", days: 1 },
@@ -443,7 +442,6 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
                       onChange={() => update("rewardNetwork", network)}
                     />
                     {rewardNetworkInfo[network].name.replace(/ testnet$/i, "").replace("Ethereum ", "")}
-                    {fundable[network] ? null : <span className="tag">Draft only</span>}
                   </label>
                 ))}
               </div>
@@ -498,7 +496,6 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
             <span className="unit">{unit}</span>
           </span>
         </div>
-        {fundable[state.rewardNetwork] ? null : <p className="side-note">Hedera can't be funded yet.</p>}
         <button className="button is-block" type="submit" disabled={saving}>
           {saving ? "Saving…" : props.mode === "create" ? "Save draft" : "Save changes"}
         </button>

@@ -4,7 +4,7 @@ import { createAgentRoutes } from "./agents";
 import { createBountyRoutes } from "./bounties";
 import type { Env } from "./env";
 import { checkStats, recentChecks } from "./records";
-import { publicChain, readChain } from "./settlement";
+import { publicConfig, readChain, readHedera } from "./settlement";
 
 export function createApp(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
@@ -17,16 +17,20 @@ export function createApp(): Hono<{ Bindings: Env }> {
   });
 
   app.get("/api/health", (c) => c.json({ ok: true }));
-  app.get("/api/config", (c) => c.json(publicChain(readChain(c.env))));
+  app.get("/api/config", (c) => c.json(publicConfig(c.env)));
   app.get("/api/verifier", async (c) => {
     const chain = readChain(c.env);
+    const hedera = readHedera(c.env);
+    const trust = hedera.verifierAddress
+      ? `${compressionTrust(chain.verifierAddress)} On Hedera testnet the same check signs as ${hedera.verifierAddress}.`
+      : compressionTrust(chain.verifierAddress);
     return c.json({
       verifier: {
         name: compressionVerifier.name,
         kind: "deterministic",
         address: chain.verifierAddress,
         checks: ["Decompress gzip", "Match the uploaded file", "Stay under the target size"],
-        trust: compressionTrust(chain.verifierAddress),
+        trust,
         ready: chain.ready,
         activity: await recentChecks(c.env.DB),
         stats: await checkStats(c.env.DB),

@@ -2,7 +2,7 @@ import { decodeBase64, verifyCompression } from "@dito/verifier";
 import { submissionKey } from "@dito/chain";
 import type { Submission } from "@dito/model";
 import type { Env } from "./env";
-import { readChain, confirmPayout } from "./settlement";
+import { chainFor, confirmPayout } from "./settlement";
 import {
   clearWinner,
   findCopiedSubmission,
@@ -96,7 +96,7 @@ export async function submitArtifact(
     return { status: 201, body: { submission } };
   }
 
-  if (!readChain(env).ready) return { status: 503, body: { error: "Escrow is not ready to pay this solution." } };
+  if (!chainFor(env, bounty.rewardNetwork).ready) return { status: 503, body: { error: "Escrow is not ready to pay this solution." } };
 
   const submissionId = crypto.randomUUID();
   const reserved = await reserveWinner(env.DB, bounty.id, submissionId);

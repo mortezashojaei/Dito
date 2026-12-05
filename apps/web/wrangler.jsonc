@@ -20,6 +20,8 @@
   },
   "vars": {
     "CHAIN_MODE": "sepolia",
-    "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com"
+    "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
+    "HEDERA_RPC_URL": "https://testnet.hashio.io/api",
+    "HEDERA_ESCROW_ADDRESS": "0x7528fA48b803e838e2975C80811CAE373fAf9B2c"
   }
 }

@@ -3,6 +3,7 @@ import {
   bountyKey,
   deadlineSeconds,
   escrowAbi,
+  hederaTestnet,
   memoryChainId,
   rewardWei,
   sepolia,
@@ -22,14 +23,14 @@ import {
 } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { sepolia as sepoliaChain } from "viem/chains";
-import type { Bounty } from "@dito/model";
+import type { Bounty, RewardNetwork } from "@dito/model";
 import type { Env } from "./env";
 import { applyFunding, applyPayment, applyRefund, getEditable, notePayoutReverted, setClaimTx, winnerSubmission, fundedWithoutPayment } from "./records";
 
 const localRequester = getAddress("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 export type Chain = {
-  mode: "memory" | "sepolia";
+  mode: "memory" | "sepolia" | "hedera";
   ready: boolean;
   chainId: number;
   escrowAddress: Address | null;
@@ -77,6 +78,32 @@ export function readChain(env: Env): Chain {
   };
 }
 
+export function readHedera(env: Env): Chain {
+  let account: PrivateKeyAccount | null = null;
+  if (env.HEDERA_PRIVATE_KEY) {
+    try {
+      account = privateKeyToAccountSafe(env.HEDERA_PRIVATE_KEY);
+    } catch {
+      account = null;
+    }
+  }
+  const escrowAddress = env.HEDERA_ESCROW_ADDRESS && isAddress(env.HEDERA_ESCROW_ADDRESS) ? getAddress(env.HEDERA_ESCROW_ADDRESS) : null;
+  const rpcUrl = env.HEDERA_RPC_URL || hederaTestnet.rpcUrls.default.http[0];
+  return {
+    mode: "hedera",
+    ready: Boolean(account && escrowAddress && rpcUrl),
+    chainId: hederaTestnet.id,
+    escrowAddress,
+    verifierAddress: account?.address ?? null,
+    rpcUrl,
+    account,
+  };
+}
+
+export function chainFor(env: Env, network: RewardNetwork): Chain {
+  return network === "hedera-testnet" ? readHedera(env) : readChain(env);
+}
+
 export function publicChain(chain: Chain) {
   return {
     mode: chain.mode,
@@ -84,6 +111,19 @@ export function publicChain(chain: Chain) {
     chainId: chain.chainId,
     escrowAddress: chain.escrowAddress,
     verifierAddress: chain.verifierAddress,
+  };
+}
+
+export function publicConfig(env: Env) {
+  const hedera = readHedera(env);
+  return {
+    ...publicChain(readChain(env)),
+    hedera: {
+      ready: hedera.ready,
+      chainId: hedera.chainId,
+      escrowAddress: hedera.escrowAddress,
+      verifierAddress: hedera.verifierAddress,
+    },
   };
 }
 
@@ -109,17 +149,18 @@ export async function simulateFunding(env: Env, bounty: Bounty): Promise<{ ok: t
   return applyFunding(env.DB, { bountyId: bounty.id, txHash, requester: localRequester });
 }
 
-export async function confirmSepoliaFunding(
+export async function confirmLiveFunding(
   env: Env,
   bounty: Bounty,
   txHash: Hex,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const chain = readChain(env);
-  if (chain.mode !== "sepolia" || !chain.ready || !chain.escrowAddress || !chain.verifierAddress || !bounty.verifierAddress) {
-    return { ok: false, reason: "Sepolia escrow is not configured." };
+  const chain = chainFor(env, bounty.rewardNetwork);
+  const networkName = chain.mode === "hedera" ? "Hedera" : "Sepolia";
+  if (chain.mode === "memory" || !chain.ready || !chain.escrowAddress || !chain.verifierAddress || !bounty.verifierAddress) {
+    return { ok: false, reason: `${networkName} escrow is not configured.` };
   }
-  const receipt = await sepoliaReceipt(chain, txHash);
-  if (!receipt) return { ok: false, reason: "That transaction is not on Sepolia yet." };
+  const receipt = await liveReceipt(chain, txHash);
+  if (!receipt) return { ok: false, reason: `That transaction is not on ${networkName} yet.` };
   if (receipt.status !== "success") return { ok: false, reason: "The funding transaction failed." };
 
   const funded = fundingEvent(receipt, chain.escrowAddress);
@@ -152,16 +193,17 @@ export async function simulateRefund(env: Env, bounty: Bounty): Promise<{ ok: tr
   return applyRefund(env.DB, { bountyId: bounty.id, txHash });
 }
 
-export async function confirmSepoliaRefund(
+export async function confirmLiveRefund(
   env: Env,
   bounty: Bounty,
   txHash: Hex,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const chain = readChain(env);
-  if (!chain.ready || !chain.escrowAddress) return { ok: false, reason: "Sepolia escrow is not configured." };
+  const chain = chainFor(env, bounty.rewardNetwork);
+  const networkName = chain.mode === "hedera" ? "Hedera" : "Sepolia";
+  if (chain.mode === "memory" || !chain.ready || !chain.escrowAddress) return { ok: false, reason: `${networkName} escrow is not configured.` };
   if (bounty.status !== "funded") return { ok: false, reason: "This bounty cannot be refunded." };
-  const receipt = await sepoliaReceipt(chain, txHash);
-  if (!receipt) return { ok: false, reason: "That transaction is not on Sepolia yet." };
+  const receipt = await liveReceipt(chain, txHash);
+  if (!receipt) return { ok: false, reason: `That transaction is not on ${networkName} yet.` };
   if (receipt.status !== "success") return { ok: false, reason: "The refund transaction failed." };
   const refunded = refundEvent(receipt, chain.escrowAddress);
   if (!refunded || refunded.bountyId.toLowerCase() !== bountyKey(bounty.id).toLowerCase()) {
@@ -184,21 +226,25 @@ export async function confirmPayout(env: Env, bountyId: string): Promise<void> {
     if (!bounty.winnerSubmissionId) return;
     const winner = await winnerSubmission(env.DB, bounty.winnerSubmissionId);
     if (!winner) return;
-    claimTx = await submitClaim(env, {
-      bountyId: bountyKey(bounty.id),
-      submissionId: winner.artifactHash as Hex,
-      solver: getAddress(winner.agentAddress),
-    });
+    claimTx = await submitClaim(
+      env,
+      {
+        bountyId: bountyKey(bounty.id),
+        submissionId: winner.artifactHash as Hex,
+        solver: getAddress(winner.agentAddress),
+      },
+      bounty.rewardNetwork,
+    );
     await setClaimTx(env.DB, bounty.id, claimTx);
   }
 
-  const payment = await readPayment(env, claimTx as Hex, bountyKey(bounty.id));
+  const payment = await readPayment(env, claimTx as Hex, bountyKey(bounty.id), bounty.rewardNetwork);
   if (payment.state === "paid") await applyPayment(env.DB, { bountyId, txHash: claimTx });
   if (payment.state === "reverted") await notePayoutReverted(env.DB, bountyId, claimTx);
 }
 
 export async function confirmOutstanding(env: Env): Promise<void> {
-  if (!readChain(env).ready) return;
+  if (!readChain(env).ready && !readHedera(env).ready) return;
   const ids = await fundedWithoutPayment(env.DB);
   for (const id of ids) {
     try {
@@ -209,8 +255,8 @@ export async function confirmOutstanding(env: Env): Promise<void> {
   }
 }
 
-async function submitClaim(env: Env, message: ClaimMessage): Promise<Hex> {
-  const chain = readChain(env);
+async function submitClaim(env: Env, message: ClaimMessage, network: RewardNetwork): Promise<Hex> {
+  const chain = chainFor(env, network);
   if (!chain.ready || !chain.account || !chain.escrowAddress) throw new Error("Escrow is not ready.");
   const signature = await signClaim(chain.account, chain.chainId, chain.escrowAddress, message);
   const matches = await approvalMatches({
@@ -222,7 +268,7 @@ async function submitClaim(env: Env, message: ClaimMessage): Promise<Hex> {
   });
   if (!matches) throw new Error("The approval signature does not match this escrow.");
   if (chain.mode === "memory") return settleMemory(env, chain, message, signature);
-  return sendSepoliaClaim(chain, message, signature);
+  return sendClaim(chain, message, signature);
 }
 
 async function settleMemory(env: Env, chain: Chain, message: ClaimMessage, signature: Hex): Promise<Hex> {
@@ -253,8 +299,8 @@ async function settleMemory(env: Env, chain: Chain, message: ClaimMessage, signa
   return txHash;
 }
 
-async function readPayment(env: Env, txHash: Hex, bountyId: Hex): Promise<PaymentView> {
-  const chain = readChain(env);
+async function readPayment(env: Env, txHash: Hex, bountyId: Hex, network: RewardNetwork): Promise<PaymentView> {
+  const chain = chainFor(env, network);
   if (chain.mode === "memory") {
     const row = await env.DB.prepare("SELECT bounty_key, solver, settle_kind FROM memory_escrow WHERE settle_tx = ?")
       .bind(txHash)
@@ -264,7 +310,7 @@ async function readPayment(env: Env, txHash: Hex, bountyId: Hex): Promise<Paymen
     return { state: "paid", solver: getAddress(row.solver) };
   }
   if (!chain.escrowAddress) return { state: "pending" };
-  const receipt = await sepoliaReceipt(chain, txHash);
+  const receipt = await liveReceipt(chain, txHash);
   if (!receipt) return { state: "pending" };
   if (receipt.status !== "success") return { state: "reverted" };
   const paid = paidEvent(receipt, chain.escrowAddress);
@@ -272,47 +318,50 @@ async function readPayment(env: Env, txHash: Hex, bountyId: Hex): Promise<Paymen
   return { state: "paid", solver: getAddress(paid.solver) };
 }
 
-async function sendSepoliaClaim(chain: Chain, message: ClaimMessage, signature: Hex): Promise<Hex> {
+async function sendClaim(chain: Chain, message: ClaimMessage, signature: Hex): Promise<Hex> {
   if (!chain.account || !chain.escrowAddress || !chain.rpcUrl) throw new Error("Escrow is not ready.");
-  const wallet = createWalletClient({ account: chain.account, chain: sepoliaChain, transport: http(chain.rpcUrl) });
+  const viemChain = chain.mode === "hedera" ? hederaTestnet : sepoliaChain;
+  const wallet = createWalletClient({ account: chain.account, chain: viemChain, transport: http(chain.rpcUrl) });
   return wallet.writeContract({
     address: chain.escrowAddress,
     abi: escrowAbi,
     functionName: "claim",
     args: [message.bountyId, message.submissionId, message.solver, signature],
+    gas: chain.mode === "hedera" ? 400_000n : undefined,
   });
 }
 
-function sepoliaClient(chain: Chain) {
-  return createPublicClient({ chain: sepoliaChain, transport: http(chain.rpcUrl ?? sepolia.rpcUrl) });
+function liveClient(chain: Chain) {
+  const viemChain = chain.mode === "hedera" ? hederaTestnet : sepoliaChain;
+  return createPublicClient({ chain: viemChain, transport: http(chain.rpcUrl ?? viemChain.rpcUrls.default.http[0]) });
 }
 
-async function sepoliaReceipt(chain: Chain, txHash: Hex) {
+async function liveReceipt(chain: Chain, txHash: Hex) {
   try {
-    return await sepoliaClient(chain).getTransactionReceipt({ hash: txHash });
+    return await liveClient(chain).getTransactionReceipt({ hash: txHash });
   } catch (error) {
     if (error instanceof TransactionReceiptNotFoundError) return null;
     throw error;
   }
 }
 
-function fundingEvent(receipt: Awaited<ReturnType<typeof sepoliaReceipt>>, escrow: Address) {
+function fundingEvent(receipt: Awaited<ReturnType<typeof liveReceipt>>, escrow: Address) {
   const decoded = findEvent(receipt, escrow, "Funded");
   return decoded?.eventName === "Funded" ? decoded.args : null;
 }
 
-function paidEvent(receipt: Awaited<ReturnType<typeof sepoliaReceipt>>, escrow: Address) {
+function paidEvent(receipt: Awaited<ReturnType<typeof liveReceipt>>, escrow: Address) {
   const decoded = findEvent(receipt, escrow, "Paid");
   return decoded?.eventName === "Paid" ? decoded.args : null;
 }
 
-function refundEvent(receipt: Awaited<ReturnType<typeof sepoliaReceipt>>, escrow: Address) {
+function refundEvent(receipt: Awaited<ReturnType<typeof liveReceipt>>, escrow: Address) {
   const decoded = findEvent(receipt, escrow, "Refunded");
   return decoded?.eventName === "Refunded" ? decoded.args : null;
 }
 
 function findEvent<Name extends "Funded" | "Paid" | "Refunded">(
-  receipt: Awaited<ReturnType<typeof sepoliaReceipt>>,
+  receipt: Awaited<ReturnType<typeof liveReceipt>>,
   escrow: Address,
   name: Name,
 ) {

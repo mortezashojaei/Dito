@@ -29,7 +29,7 @@ import {
   readPayload,
   updateDraft,
 } from "./records";
-import { confirmSepoliaFunding, confirmSepoliaRefund, readChain, simulateFunding, simulateRefund } from "./settlement";
+import { chainFor, confirmLiveFunding, confirmLiveRefund, simulateFunding, simulateRefund } from "./settlement";
 
 type AppContext = Context<{ Bindings: Env }>;
 
@@ -102,13 +102,17 @@ async function publish(c: AppContext): Promise<Response> {
   const existing = await editable(c);
   if (existing instanceof Response) return existing;
   if (existing.status !== "draft") return c.json({ error: "Published bounties stay fixed." }, 409);
-  if (existing.rewardNetwork !== "sepolia" || existing.verifier !== "compression" || !existing.task) {
-    return c.json({ error: "Only a Sepolia compression bounty with a file can be funded in this phase." }, 409);
+  if (existing.verifier !== "compression" || !existing.task) {
+    return c.json({ error: "Only a compression bounty with a file can be funded." }, 409);
+  }
+  if (existing.rewardNetwork !== "sepolia" && existing.rewardNetwork !== "hedera-testnet") {
+    return c.json({ error: "Choose a network." }, 409);
   }
   if (Date.parse(existing.deadline) <= Date.now()) return c.json({ error: "Choose a deadline in the future." }, 409);
 
-  const chain = readChain(c.env);
-  if (!chain.ready || !chain.verifierAddress) return c.json({ error: "Sepolia escrow is not configured." }, 503);
+  const chain = chainFor(c.env, existing.rewardNetwork);
+  const networkName = existing.rewardNetwork === "hedera-testnet" ? "Hedera" : "Sepolia";
+  if (!chain.ready || !chain.verifierAddress) return c.json({ error: `${networkName} escrow is not configured.` }, 503);
 
   const published = await markPublished(c.env.DB, {
     id: existing.id,
@@ -128,7 +132,7 @@ async function fund(c: AppContext): Promise<Response> {
   if (!bounty) return c.json({ error: "Bounty not found" }, 404);
   if (bounty.status !== "published") return c.json({ error: "This bounty is not waiting for funding." }, 409);
 
-  const chain = readChain(c.env);
+  const chain = chainFor(c.env, bounty.rewardNetwork);
   if (chain.mode === "memory") {
     const allowed = await editable(c, bounty.id);
     if (allowed instanceof Response) return allowed;
@@ -141,7 +145,7 @@ async function fund(c: AppContext): Promise<Response> {
   if (json instanceof Response) return json;
   const parsed = txSchema.safeParse(json);
   if (!parsed.success) return c.json({ error: "Enter the funding transaction hash." }, 400);
-  const result = await confirmSepoliaFunding(c.env, bounty, parsed.data.txHash as `0x${string}`);
+  const result = await confirmLiveFunding(c.env, bounty, parsed.data.txHash as `0x${string}`);
   if (!result.ok) return c.json({ error: result.reason }, 400);
   return c.json({ bounty: await bountyDetail(c.env.DB, bounty.id) });
 }
@@ -151,12 +155,9 @@ async function refund(c: AppContext): Promise<Response> {
   if (!id) return c.json({ error: "Bounty not found" }, 404);
   const bounty = await getBounty(c.env.DB, id);
   if (!bounty) return c.json({ error: "Bounty not found" }, 404);
-  const chain = readChain(c.env);
+  const chain = chainFor(c.env, bounty.rewardNetwork);
   const json = await readJson(c);
-  const result =
-    chain.mode === "memory"
-      ? await refundLocally(c, bounty)
-      : await refundOnSepolia(c, bounty, json);
+  const result = chain.mode === "memory" ? await refundLocally(c, bounty) : await refundOnChain(c, bounty, json);
   if (result) return result;
   return c.json({ bounty: await bountyDetail(c.env.DB, bounty.id) });
 }
@@ -241,10 +242,10 @@ async function refundLocally(c: AppContext, bounty: Bounty): Promise<Response | 
   return null;
 }
 
-async function refundOnSepolia(c: AppContext, bounty: Bounty, json: unknown): Promise<Response | null> {
+async function refundOnChain(c: AppContext, bounty: Bounty, json: unknown): Promise<Response | null> {
   const parsed = txSchema.safeParse(json);
   if (!parsed.success) return c.json({ error: "Enter the refund transaction hash." }, 400);
-  const result = await confirmSepoliaRefund(c.env, bounty, parsed.data.txHash as `0x${string}`);
+  const result = await confirmLiveRefund(c.env, bounty, parsed.data.txHash as `0x${string}`);
   if (!result.ok) return c.json({ error: result.reason }, 400);
   return null;
 }

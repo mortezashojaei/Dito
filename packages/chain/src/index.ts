@@ -1,4 +1,5 @@
 import {
+  defineChain,
   getAddress,
   keccak256,
   parseEther,
@@ -17,6 +18,14 @@ export const sepolia = {
   name: "Sepolia",
   rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
 } as const;
+
+export const hederaTestnet = defineChain({
+  id: 296,
+  name: "Hedera Testnet",
+  nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 },
+  rpcUrls: { default: { http: ["https://testnet.hashio.io/api"] } },
+  blockExplorers: { default: { name: "HashScan", url: "https://hashscan.io/testnet" } },
+});
 
 export const memoryChainId = 31337;
 

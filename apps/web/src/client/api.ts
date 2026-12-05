@@ -43,11 +43,17 @@ export async function fetchBountyFile(id: string): Promise<Uint8Array> {
 }
 
 export type ChainConfig = {
-  mode: "memory" | "sepolia";
+  mode: "memory" | "sepolia" | "hedera";
   ready: boolean;
   chainId: number;
   escrowAddress: `0x${string}` | null;
   verifierAddress: `0x${string}` | null;
+  hedera: {
+    ready: boolean;
+    chainId: number;
+    escrowAddress: `0x${string}` | null;
+    verifierAddress: `0x${string}` | null;
+  };
 };
 
 export type VerifierProfile = {

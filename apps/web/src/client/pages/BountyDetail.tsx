@@ -184,7 +184,7 @@ export function BountyDetail() {
                   {event.txHash ? (
                     <>
                       {" "}
-                      <TxHash hash={event.txHash} mode={config?.mode ?? "sepolia"} />
+                      <TxHash hash={event.txHash} network={bounty.rewardNetwork} local={config?.mode === "memory"} />
                     </>
                   ) : null}
                 </span>
@@ -278,14 +278,16 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
   );
 }
 
-function TxHash(props: { hash: string; mode: "memory" | "sepolia" }) {
+function TxHash(props: { hash: string; network: BountyDetail["rewardNetwork"]; local: boolean }) {
   const short = `${props.hash.slice(0, 8)}…${props.hash.slice(-4)}`;
-  if (props.mode === "sepolia") {
-    return (
-      <a className="mono" href={`https://sepolia.etherscan.io/tx/${props.hash}`} target="_blank" rel="noreferrer">
-        {short}
-      </a>
-    );
-  }
-  return <span className="mono">{short}</span>;
+  if (props.local) return <span className="mono">{short}</span>;
+  const href =
+    props.network === "hedera-testnet"
+      ? `https://hashscan.io/testnet/transaction/${props.hash}`
+      : `https://sepolia.etherscan.io/tx/${props.hash}`;
+  return (
+    <a className="mono" href={href} target="_blank" rel="noreferrer">
+      {short}
+    </a>
+  );
 }
