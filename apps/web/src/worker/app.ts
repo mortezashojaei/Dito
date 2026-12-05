@@ -1,4 +1,4 @@
-import { compressionTrust, compressionVerifier } from "@dito/model";
+import { bountyVerifierInfo, bountyVerifiers, verifierTrust, type BountyVerifier } from "@dito/model";
 import { Hono } from "hono";
 import { createAgentRoutes } from "./agents";
 import { createBountyRoutes } from "./bounties";
@@ -21,21 +21,13 @@ export function createApp(): Hono<{ Bindings: Env }> {
   app.get("/api/verifier", async (c) => {
     const chain = readChain(c.env);
     const hedera = readHedera(c.env);
-    const trust = hedera.verifierAddress
-      ? `${compressionTrust(chain.verifierAddress)} On Hedera testnet the same check signs as ${hedera.verifierAddress}.`
-      : compressionTrust(chain.verifierAddress);
-    return c.json({
-      verifier: {
-        name: compressionVerifier.name,
-        kind: "deterministic",
-        address: chain.verifierAddress,
-        checks: ["Decompress gzip", "Match the uploaded file", "Stay under the target size"],
-        trust,
-        ready: chain.ready,
-        activity: await recentChecks(c.env.DB),
-        stats: await checkStats(c.env.DB),
-      },
-    });
+    const signer: Record<BountyVerifier, { address: string | null; ready: boolean }> = {
+      compression: { address: chain.verifierAddress, ready: chain.ready },
+      swap: { address: hedera.verifierAddress, ready: hedera.ready },
+      hook: { address: chain.verifierAddress, ready: chain.ready },
+    };
+    const verifiers = await Promise.all(bountyVerifiers.map((kind) => verifierProfile(c.env.DB, kind, signer[kind])));
+    return c.json({ verifier: verifiers[0], verifiers });
   });
   app.route("/api/bounties", createBountyRoutes());
   app.route("/api/agents", createAgentRoutes());
@@ -46,6 +38,26 @@ export function createApp(): Hono<{ Bindings: Env }> {
   });
 
   return app;
+}
+
+const verifierChecks: Record<BountyVerifier, string[]> = {
+  compression: ["Decompress gzip", "Match the uploaded file", "Stay under the target size"],
+  swap: ["Call SaucerSwap", "Swap at least 1 HBAR", "WHBAR for SAUCE"],
+  hook: ["Keep the fee cap", "Stay under the storage reads", "Return a v4 fee override"],
+};
+
+async function verifierProfile(db: D1Database, kind: BountyVerifier, signer: { address: string | null; ready: boolean }) {
+  const info = bountyVerifierInfo[kind];
+  return {
+    name: info.label,
+    kind: "deterministic" as const,
+    address: signer.address,
+    checks: verifierChecks[kind],
+    trust: verifierTrust(kind, signer.address),
+    ready: signer.ready,
+    activity: await recentChecks(db, kind),
+    stats: await checkStats(db, kind),
+  };
 }
 
 export const app = createApp();

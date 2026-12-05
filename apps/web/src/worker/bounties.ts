@@ -9,7 +9,7 @@ import {
   type BountyStatus,
   type BountyUpdateInput,
 } from "@dito/model";
-import { decodeBase64 } from "@dito/verifier";
+import { baselineHookSource, decodeBase64, encodeBase64, swapTaskText, textToBytes } from "@dito/verifier";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { authenticateAgent } from "./agent-auth";
@@ -63,12 +63,13 @@ async function list(c: AppContext): Promise<Response> {
 async function create(c: AppContext): Promise<Response> {
   const draft = await readDraft(c, "create");
   if (draft instanceof Response) return draft;
-  const bytes = decodeBase64(draft.fileBase64);
+  const ready = materialize(draft);
+  const bytes = decodeBase64(ready.fileBase64);
   if (!bytes) return c.json({ error: "Choose a file", fields: { fileBase64: "Choose a file" } }, 400);
   const now = new Date().toISOString();
-  const bounty = draftRecord(crypto.randomUUID(), draft, bytes.byteLength, now, now);
+  const bounty = draftRecord(crypto.randomUUID(), ready, bytes.byteLength, now, now);
   const editToken = createEditToken();
-  const saved = await insertDraft(c.env.DB, bounty, await hashEditToken(editToken), draft.fileBase64);
+  const saved = await insertDraft(c.env.DB, bounty, await hashEditToken(editToken), ready.fileBase64);
   if (!saved) return c.json({ error: "Couldn't save this draft" }, 500);
   return c.json({ bounty, editToken }, 201);
 }
@@ -87,13 +88,15 @@ async function update(c: AppContext): Promise<Response> {
   if (existing.status !== "draft") return c.json({ error: "Published bounties stay fixed." }, 409);
   const draft = await readDraft(c, "update");
   if (draft instanceof Response) return draft;
-  const replacement = draft.fileBase64 ? decodeBase64(draft.fileBase64) : null;
-  if (draft.fileBase64 && !replacement) return c.json({ error: "Choose a file", fields: { fileBase64: "Choose a file" } }, 400);
+  const ready = draft.verifier === "compression" ? draft : materialize(draft);
+  const replacement = ready.fileBase64 ? decodeBase64(ready.fileBase64) : null;
+  if (ready.fileBase64 && !replacement) return c.json({ error: "Choose a file", fields: { fileBase64: "Choose a file" } }, 400);
   if (!replacement && !existing.task) return c.json({ error: "Choose a file", fields: { fileBase64: "Choose a file" } }, 400);
-  const fileName = replacement ? draft.fileName : existing.task?.fileName ?? draft.fileName;
+  const fileName = replacement ? ready.fileName : existing.task?.fileName ?? ready.fileName;
   const byteLength = replacement ? replacement.byteLength : existing.task?.byteLength ?? 0;
-  const bounty = draftRecord(existing.id, { ...draft, fileName }, byteLength, existing.createdAt, new Date().toISOString());
-  const saved = await updateDraft(c.env.DB, bounty, draft.fileBase64 ?? null);
+  const bounty = draftRecord(existing.id, { ...ready, fileName }, byteLength, existing.createdAt, new Date().toISOString());
+  const storedFile = draft.verifier === "compression" ? (draft.fileBase64 ?? null) : (ready.fileBase64 ?? null);
+  const saved = await updateDraft(c.env.DB, bounty, storedFile);
   if (!saved) return c.json({ error: "Couldn't save this draft" }, 500);
   return c.json({ bounty });
 }
@@ -102,8 +105,12 @@ async function publish(c: AppContext): Promise<Response> {
   const existing = await editable(c);
   if (existing instanceof Response) return existing;
   if (existing.status !== "draft") return c.json({ error: "Published bounties stay fixed." }, 409);
-  if (existing.verifier !== "compression" || !existing.task) {
-    return c.json({ error: "Only a compression bounty with a file can be funded." }, 409);
+  if (!existing.task) return c.json({ error: "This bounty is missing its task." }, 409);
+  if (existing.verifier === "swap" && existing.rewardNetwork !== "hedera-testnet") {
+    return c.json({ error: "A swap bounty pays on Hedera." }, 409);
+  }
+  if (existing.verifier === "hook" && existing.rewardNetwork !== "sepolia") {
+    return c.json({ error: "A hook bounty pays on Sepolia." }, 409);
   }
   if (existing.rewardNetwork !== "sepolia" && existing.rewardNetwork !== "hedera-testnet") {
     return c.json({ error: "Choose a network." }, 409);
@@ -189,7 +196,7 @@ async function submit(c: AppContext): Promise<Response> {
   } catch {
     return c.json({ error: "Send the submission as JSON" }, 400);
   }
-  if (typeof json.artifactBase64 !== "string") return c.json({ error: "Send the gzip file as base64." }, 400);
+  if (typeof json.artifactBase64 !== "string") return c.json({ error: "Send the submission as base64." }, 400);
   const result = await submitArtifact(c.env, {
     bountyId: id,
     attemptId,
@@ -280,6 +287,21 @@ async function readJson(c: AppContext): Promise<unknown | Response> {
   } catch {
     return c.json({ error: "Send the bounty as JSON" }, 400);
   }
+}
+
+function materialize<T extends BountyDraftInput | BountyUpdateInput>(draft: T): T & { fileName: string; fileBase64: string; targetBytes: number } {
+  if (draft.verifier === "swap") {
+    return { ...draft, fileName: "swap.json", fileBase64: encodeBase64(textToBytes(swapTaskText())), targetBytes: 1 };
+  }
+  if (draft.verifier === "hook") {
+    return {
+      ...draft,
+      fileName: "BaselineHook.sol",
+      fileBase64: encodeBase64(textToBytes(baselineHookSource)),
+      targetBytes: draft.targetBytes ?? 1,
+    };
+  }
+  return { ...draft, fileName: draft.fileName, fileBase64: draft.fileBase64 ?? "", targetBytes: draft.targetBytes ?? 0 };
 }
 
 function readBearer(c: AppContext): string | null {

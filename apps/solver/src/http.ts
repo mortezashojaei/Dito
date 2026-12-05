@@ -1,6 +1,6 @@
 import { agentRegisterMessage, agentRequestMessage, sha256Hex, type BountyDetail, type Submission } from "@dito/model";
 import { getAddress, type PrivateKeyAccount } from "viem";
-import { pollOnce, type SolverApi } from "./poll";
+import { pollOnce, type SolverActions, type SolverApi } from "./poll";
 
 export type SolverProfile = { name: string; specialty: string; ensName?: string };
 
@@ -61,8 +61,9 @@ export async function runSolver(
   apiUrl: string,
   profile: SolverProfile,
   limits?: { maxSubmissions?: number },
+  actions?: SolverActions,
 ): Promise<string[]> {
-  return pollOnce(createHttpSolver(account, apiUrl, profile), limits);
+  return pollOnce(createHttpSolver(account, apiUrl, profile), limits, actions);
 }
 
 export async function attachHosted(account: PrivateKeyAccount, apiUrl: string, launchId: string): Promise<void> {

@@ -1,4 +1,4 @@
-import { journeySteps, rewardNetworkInfo, type Attempt, type BountyDetail } from "@dito/model";
+import { bountyVerifierInfo, journeySteps, rewardNetworkInfo, type Attempt, type BountyDetail } from "@dito/model";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, fetchBounty, fetchConfig, type ChainConfig } from "../api";
@@ -135,7 +135,7 @@ export function BountyDetail() {
       <NextStep bounty={bounty} config={config} onChange={setBounty} />
 
       <section className="job">
-        {bounty.task ? (
+        {bounty.task && bounty.verifier === "compression" ? (
           <>
             <a className="file-name" href={`/api/bounties/${bounty.id}/file`} download>
               <Icon name="file" />
@@ -144,12 +144,12 @@ export function BountyDetail() {
             <Figures items={jobFigures(bounty)} />
           </>
         ) : (
-          <p className="muted">No file yet</p>
+          <p>{bountyVerifierInfo[bounty.verifier].check}</p>
         )}
-        <Link className="checked-by" to="/verifiers/compression">
+        <Link className="checked-by" to={`/verifiers/${bounty.verifier}`}>
           <Icon name="verifier" />
           <span>
-            Checked by <strong>Compression</strong>
+            Checked by <strong>{bountyVerifierInfo[bounty.verifier].label}</strong>
           </span>
           {bounty.verifierAddress ? (
             <span className="mono" title={bounty.verifierAddress}>

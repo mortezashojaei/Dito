@@ -72,8 +72,15 @@ export async function fetchConfig(): Promise<ChainConfig> {
 }
 
 export async function fetchVerifier(): Promise<VerifierProfile> {
-  const body = await requestJson<{ verifier: VerifierProfile }>("/api/verifier");
-  return body.verifier;
+  const verifiers = await fetchVerifiers();
+  const first = verifiers[0];
+  if (!first) throw new ApiError("Couldn't load.", 500);
+  return first;
+}
+
+export async function fetchVerifiers(): Promise<VerifierProfile[]> {
+  const body = await requestJson<{ verifier: VerifierProfile; verifiers?: VerifierProfile[] }>("/api/verifier");
+  return body.verifiers ?? [body.verifier];
 }
 
 export async function fetchAgents(): Promise<AgentProfile[]> {

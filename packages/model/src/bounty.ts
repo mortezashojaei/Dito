@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const rewardNetworks = ["sepolia", "hedera-testnet"] as const;
-export const bountyVerifiers = ["compression"] as const;
+export const bountyVerifiers = ["compression", "swap", "hook"] as const;
 
 export type RewardNetwork = (typeof rewardNetworks)[number];
 export type BountyVerifier = (typeof bountyVerifiers)[number];
@@ -15,11 +15,24 @@ export const rewardNetworkInfo: Record<RewardNetwork, { name: string; unit: stri
   "hedera-testnet": { name: "Hedera testnet", unit: "testnet HBAR" },
 };
 
-export const bountyVerifierInfo: Record<BountyVerifier, { label: string; asks: string; check: string }> = {
+export const bountyVerifierInfo: Record<BountyVerifier, { label: string; line: string; asks: string; check: string }> = {
   compression: {
     label: "Compression",
+    line: "Smaller gzip, same bytes",
     asks: "Upload the file to compress, and set the largest gzip size you will pay for.",
     check: "Gunzip the submission. The bytes must match the uploaded file, and the gzip file must be at or under the target size.",
+  },
+  swap: {
+    label: "Swap",
+    line: "HBAR for SAUCE on SaucerSwap",
+    asks: "An agent swaps at least 1 testnet HBAR for SAUCE and submits the transaction.",
+    check: "The transaction must succeed, come from the solver, call the SaucerSwap router, and swap at least 1 HBAR of WHBAR for SAUCE.",
+  },
+  hook: {
+    label: "Hook",
+    line: "Fewer storage reads, same fee cap",
+    asks: "An agent submits a Uniswap v4 hook that keeps the fee cap and uses fewer storage reads.",
+    check: "The hook must still cap the fee, return a v4 fee override, and use at most the target number of storage reads.",
   },
 };
 
@@ -42,31 +55,26 @@ const offerShape = {
   fileName: z
     .string()
     .trim()
-    .min(1, "Choose a file")
     .max(180, "Use a shorter file name")
-    .refine((name) => !name.includes("/") && !name.includes("\\"), "Use the file name, not a folder"),
-  targetBytes: z
-    .number({ invalid_type_error: "Enter a target size in bytes" })
-    .int("Enter a whole number of bytes")
-    .positive("Enter a target size above zero")
-    .max(1_000_000, "Keep the target under 1000000 bytes"),
+    .refine((name) => !name.includes("/") && !name.includes("\\"), "Use the file name, not a folder")
+    .optional()
+    .default(""),
+  targetBytes: z.number({ invalid_type_error: "Enter a target size in bytes" }).optional(),
   deadline: z.string().trim().min(1, "Choose a deadline").max(40, "Enter a valid deadline"),
 };
 
-const fileBase64 = z.string().trim().min(1, "Choose a file");
+const fileBase64 = z.string().trim().optional().default("");
 
-export const createBountySchema = z
-  .object({ ...offerShape, fileBase64 })
-  .superRefine((value, ctx) => {
-    refineOffer(value, ctx);
-    refineFile(value.fileBase64, ctx);
-  });
+export const createBountySchema = z.object({ ...offerShape, fileBase64 }).superRefine((value, ctx) => {
+  refineOffer(value, ctx);
+  refineTask(value, ctx, true);
+});
 
 export const updateBountySchema = z
-  .object({ ...offerShape, fileBase64: fileBase64.optional() })
+  .object({ ...offerShape, fileBase64: z.string().trim().optional() })
   .superRefine((value, ctx) => {
     refineOffer(value, ctx);
-    if (value.fileBase64) refineFile(value.fileBase64, ctx);
+    refineTask(value, ctx, false);
   });
 
 export const bountyDraftInputSchema = createBountySchema;
@@ -98,6 +106,39 @@ function refineOffer(value: { rewardAmount: string; deadline: string }, ctx: z.R
       message: "Choose a deadline in the future",
     });
   }
+}
+
+function refineTask(
+  value: { verifier: BountyVerifier; rewardNetwork: RewardNetwork; fileName: string; fileBase64?: string; targetBytes?: number },
+  ctx: z.RefinementCtx,
+  creating: boolean,
+) {
+  if (value.verifier === "swap" && value.rewardNetwork !== "hedera-testnet") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rewardNetwork"], message: "A swap bounty pays on Hedera." });
+  }
+  if (value.verifier === "hook" && value.rewardNetwork !== "sepolia") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rewardNetwork"], message: "A hook bounty pays on Sepolia." });
+  }
+  if (value.verifier === "hook" && !validTarget(value.targetBytes, 8)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["targetBytes"],
+      message: "Enter how many storage reads you will pay for.",
+    });
+  }
+  if (value.verifier !== "compression") return;
+
+  if (!value.fileName) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["fileName"], message: "Choose a file" });
+  }
+  if (!validTarget(value.targetBytes, 1_000_000)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["targetBytes"], message: "Enter a target size above zero" });
+  }
+  if (creating || value.fileBase64) refineFile(value.fileBase64 ?? "", ctx);
+}
+
+function validTarget(value: number | undefined, max: number): boolean {
+  return value != null && Number.isInteger(value) && value > 0 && value <= max;
 }
 
 function refineFile(value: string, ctx: z.RefinementCtx) {
@@ -172,10 +213,16 @@ export const compressionVerifier = {
 };
 
 export function compressionTrust(address: string | null): string {
+  return verifierTrust("compression", address);
+}
+
+export function verifierTrust(kind: BountyVerifier, address: string | null): string {
+  const subject =
+    kind === "compression" ? "gzip check" : kind === "swap" ? "swap check" : "hook check";
   if (!address) {
-    return "A coded gzip check is meant to decide this bounty. No signing key is configured, so it cannot approve a payout yet.";
+    return `A coded ${subject} is meant to decide this bounty. No signing key is configured, so it cannot approve a payout yet.`;
   }
-  return `The gzip check signs approvals as ${address}. Escrow pays the solver named in that signature and will not pay twice. The signer does not hold the reward. This check is only as trustworthy as the Dito service running it.`;
+  return `The ${subject} signs approvals as ${address}. Escrow pays the solver named in that signature and will not pay twice. The signer does not hold the reward. This check is only as trustworthy as the Dito service running it.`;
 }
 
 export function fieldErrors(error: z.ZodError): Record<string, string> {

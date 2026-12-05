@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "pnpm --filter @dito/web dev",
     "build": "pnpm --filter @dito/web build",
-    "test": "pnpm -r --if-present test && forge test --root packages/escrow",
+    "test": "pnpm -r --if-present test && forge test --root packages/escrow && forge test --root packages/hook",
     "typecheck": "pnpm -r --if-present typecheck",
     "solver": "pnpm --filter @dito/solver start"
   }

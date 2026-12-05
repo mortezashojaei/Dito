@@ -85,3 +85,24 @@ function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
 function asBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
+
+export {
+  associateAbi,
+  encodeSwapCall,
+  hbarValueWei,
+  hederaTokenService,
+  sauceToken,
+  saucerRouter,
+  submissionTxHash,
+  swapFee,
+  swapHbar,
+  swapPath,
+  swapRouterAbi,
+  swapTaskText,
+  tinybarsPerHbar,
+  verifySwap,
+  weiPerTinybar,
+  whbarToken,
+} from "./swap";
+export type { SwapTransaction } from "./swap";
+export { baselineHookSource, optimizedHookSource, storageReads, verifyHook } from "./hook";

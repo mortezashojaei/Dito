@@ -1,7 +1,9 @@
-import { decodeBase64, verifyCompression } from "@dito/verifier";
+import { getAddress } from "viem";
+import { decodeBase64, submissionTxHash, verifyCompression, verifyHook } from "@dito/verifier";
 import { submissionKey } from "@dito/chain";
-import type { Submission } from "@dito/model";
+import type { Bounty, Submission } from "@dito/model";
 import type { Env } from "./env";
+import { checkSwap } from "./swap-check";
 import { chainFor, confirmPayout } from "./settlement";
 import {
   clearWinner,
@@ -26,7 +28,7 @@ export async function submitArtifact(
   if (!attempt || attempt.agentAddress !== input.agentAddress) return { status: 404, body: { error: "Attempt not found" } };
 
   const artifact = decodeBase64(input.artifactBase64);
-  if (!artifact || artifact.byteLength > 65_536) return { status: 400, body: { error: "Send the gzip file as base64, up to 64KB." } };
+  if (!artifact || artifact.byteLength > 65_536) return { status: 400, body: { error: "Send the submission as base64, up to 64KB." } };
 
   const artifactHash = submissionKey(artifact);
   const existing = await findSubmission(env.DB, attempt.id, artifactHash);
@@ -77,9 +79,8 @@ export async function submitArtifact(
     return { status: 201, body: { submission } };
   }
 
-  const payload = await readPayload(env.DB, bounty.id);
-  if (!payload) return { status: 409, body: { error: "This bounty has no file to check." } };
-  const verdict = await verifyCompression(payload, artifact, bounty.task.targetBytes);
+  const verdict = await checkSubmission(env, bounty, input.agentAddress, artifact);
+  if (verdict === "unavailable") return { status: 503, body: { error: "The swap transaction could not be read yet." } };
   if (!verdict.ok) {
     const submission = await insertSubmission(env.DB, {
       id: crypto.randomUUID(),
@@ -141,4 +142,24 @@ export async function submitArtifact(
     console.error(error);
   }
   return { status: 201, body: { submission } };
+}
+
+async function checkSubmission(
+  env: Env,
+  bounty: Bounty,
+  agentAddress: string,
+  artifact: Uint8Array,
+): Promise<{ ok: true } | { ok: false; reason: string } | "unavailable"> {
+  if (!bounty.task) return { ok: false, reason: "This bounty has no task to check." };
+  if (bounty.verifier === "swap") {
+    const hash = submissionTxHash(artifact);
+    if (!hash) return { ok: false, reason: "Send the swap transaction hash." };
+    const result = await checkSwap(env, hash, getAddress(agentAddress));
+    if ("unavailable" in result) return "unavailable";
+    return result;
+  }
+  if (bounty.verifier === "hook") return verifyHook(new TextDecoder().decode(artifact), bounty.task.targetBytes);
+  const payload = await readPayload(env.DB, bounty.id);
+  if (!payload) return { ok: false, reason: "This bounty has no file to check." };
+  return verifyCompression(payload, artifact, bounty.task.targetBytes);
 }

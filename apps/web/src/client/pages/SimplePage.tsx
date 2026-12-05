@@ -1,7 +1,7 @@
 import { rewardNetworkInfo, type AgentPresence, type AgentProfile, type HostedLaunch } from "@dito/model";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ApiError, fetchAgents, fetchHosted, fetchVerifier, launchHosted, stopHosted, type VerifierProfile } from "../api";
+import { ApiError, fetchAgents, fetchHosted, fetchVerifiers, launchHosted, stopHosted, type VerifierProfile } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Field } from "../components/Field";
 import { Icon, type IconName } from "../components/Icons";
@@ -200,10 +200,10 @@ function LaunchPanel(props: { hosted: HostedLaunch | null; onChange: (launch: Ho
 
 export function VerifiersPage() {
   usePageTitle("Verifiers · Dito");
-  const { verifier, error, retry } = useVerifier();
+  const { verifiers, error, retry } = useVerifiers();
 
   return (
-    <section className="stack" aria-busy={verifier === null && !error}>
+    <section className="stack" aria-busy={verifiers === null && !error}>
       <div className="page-head">
         <h1>Verifiers</h1>
       </div>
@@ -215,63 +215,55 @@ export function VerifiersPage() {
           </button>
         </div>
       ) : null}
-      {!error && !verifier ? (
+      {!error && !verifiers ? (
         <p className="loading" role="status">
           Loading
         </p>
       ) : null}
-      {verifier ? (
+      {verifiers ? (
         <ul className="roster">
-          <li>
-            <Link className="roster-row" to={`/verifiers/${verifier.name.toLowerCase()}`}>
-              <span className="avatar">
-                <Icon name="verifier" />
-              </span>
-              <span className="roster-name">
-                <strong>{verifier.name}</strong>
-                <span className="muted">Smaller gzip, same bytes</span>
-              </span>
-              <span className="roster-strip">
-                <VerdictStrip verdicts={[...verifier.activity].reverse().map((check) => check.verdict)} />
-              </span>
-              <span className="roster-nums">
-                <span>
-                  <b>{verifier.stats.checks}</b> checks
+          {verifiers.map((verifier) => (
+            <li key={verifier.name}>
+              <Link className="roster-row" to={`/verifiers/${verifier.name.toLowerCase()}`}>
+                <span className="avatar">
+                  <Icon name="verifier" />
                 </span>
-                <span>
-                  <b>{verifier.stats.paid}</b> paid
+                <span className="roster-name">
+                  <strong>{verifier.name}</strong>
+                  <span className="muted">{verifier.checks[0]}</span>
                 </span>
-              </span>
-              <SigningMark ready={verifier.ready} />
-              <Chevron />
-            </Link>
-          </li>
-          <li className="roster-ghost" aria-hidden="true">
-            <span className="avatar">
-              <Icon name="verifier" />
-            </span>
-            <span className="muted">More verifiers soon</span>
-          </li>
+                <span className="roster-strip">
+                  <VerdictStrip verdicts={[...verifier.activity].reverse().map((check) => check.verdict)} />
+                </span>
+                <span className="roster-nums">
+                  <span>
+                    <b>{verifier.stats.checks}</b> checks
+                  </span>
+                  <span>
+                    <b>{verifier.stats.paid}</b> paid
+                  </span>
+                </span>
+                <SigningMark ready={verifier.ready} />
+                <Chevron />
+              </Link>
+            </li>
+          ))}
         </ul>
       ) : null}
     </section>
   );
 }
 
-const pipeline: Array<{ icon: IconName; label: string }> = [
-  { icon: "gunzip", label: "Gunzip" },
-  { icon: "match", label: "Same bytes" },
-  { icon: "target", label: "≤ target" },
-  { icon: "sign", label: "Sign payout" },
-];
+const pipeIcons: IconName[] = ["gunzip", "match", "target", "sign"];
 
 export function VerifierPage() {
   const { name = "" } = useParams();
-  const { verifier, error, retry } = useVerifier();
+  const { verifiers, error, retry } = useVerifiers();
+  const verifier = verifiers?.find((item) => item.name.toLowerCase() === decodeURIComponent(name).toLowerCase()) ?? null;
   const [copied, setCopied] = useState(false);
   usePageTitle(verifier ? `${verifier.name} · Dito` : "Verifier · Dito");
 
-  if (verifier && verifier.name.toLowerCase() !== decodeURIComponent(name).toLowerCase()) {
+  if (verifiers && !verifier) {
     return (
       <section className="empty-panel">
         <h1>No such verifier</h1>
@@ -332,12 +324,12 @@ export function VerifierPage() {
 
       <section className={verifier.ready ? "pipeline is-running" : "pipeline"} aria-label="What the check does">
         <ol>
-          {pipeline.map((step) => (
-            <li key={step.label}>
+          {[...verifier.checks, "Sign payout"].map((label, index) => (
+            <li key={label}>
               <span className="pipe-node">
-                <Icon name={step.icon} />
+                <Icon name={pipeIcons[index] ?? "sign"} />
               </span>
-              <span>{step.label}</span>
+              <span>{label}</span>
             </li>
           ))}
         </ol>
@@ -415,18 +407,18 @@ function SigningMark(props: { ready: boolean }) {
   );
 }
 
-function useVerifier(): { verifier: VerifierProfile | null; error: string | null; retry: () => void } {
-  const [verifier, setVerifier] = useState<VerifierProfile | null>(null);
+function useVerifiers(): { verifiers: VerifierProfile[] | null; error: string | null; retry: () => void } {
+  const [verifiers, setVerifiers] = useState<VerifierProfile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     function load() {
-      fetchVerifier()
+      fetchVerifiers()
         .then((next) => {
           if (!cancelled) {
-            setVerifier(next);
+            setVerifiers(next);
             setError(null);
           }
         })
@@ -442,7 +434,7 @@ function useVerifier(): { verifier: VerifierProfile | null; error: string | null
     };
   }, [attempt]);
 
-  return { verifier, error, retry: () => setAttempt((value) => value + 1) };
+  return { verifiers, error, retry: () => setAttempt((value) => value + 1) };
 }
 
 function Chevron() {

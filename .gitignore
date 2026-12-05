@@ -8,3 +8,6 @@ coverage
 .DS_Store
 packages/escrow/out
 packages/escrow/cache
+packages/hook/out
+packages/hook/cache
+cache

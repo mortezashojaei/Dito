@@ -1,4 +1,4 @@
-import { rewardNetworkInfo, type Bounty, type BountyStatus } from "@dito/model";
+import { bountyVerifierInfo, rewardNetworkInfo, type Bounty, type BountyStatus } from "@dito/model";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, listBounties } from "../api";
@@ -133,7 +133,7 @@ export function BountyList() {
                       {mine ? <span className="mine-tag">Yours</span> : null}
                     </span>
                     <strong>{bounty.title}</strong>
-                    {bounty.task ? (
+                    {bounty.verifier === "compression" && bounty.task ? (
                       <>
                         <span className="file-name">
                           <Icon name="file" />
@@ -147,7 +147,9 @@ export function BountyList() {
                           ]}
                         />
                       </>
-                    ) : null}
+                    ) : (
+                      <span className="muted">{bountyVerifierInfo[bounty.verifier].line}</span>
+                    )}
                   </span>
                   <span className="ledger-reward">
                     <span className="amount">{bounty.rewardAmount}</span>

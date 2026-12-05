@@ -36,7 +36,11 @@ type FormState = {
   deadline: string;
 };
 
-const verifierLine: Record<BountyVerifier, string> = { compression: "Smaller gzip, same bytes" };
+const titlePlaceholder: Record<BountyVerifier, string> = {
+  compression: "Compress my file",
+  swap: "Swap HBAR for SAUCE",
+  hook: "Lower the hook's storage reads",
+};
 const deadlineChoices = [
   { label: "1 day", days: 1 },
   { label: "3 days", days: 3 },
@@ -114,6 +118,15 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
   function update<Key extends keyof FormState>(key: Key, value: FormState[Key]) {
     setState((current) => ({ ...current, [key]: value }));
     if (fieldError[key]) setFieldError(({ [key]: _gone, ...rest }) => rest);
+  }
+
+  function chooseVerifier(kind: BountyVerifier) {
+    setState((current) => ({
+      ...current,
+      verifier: kind,
+      rewardNetwork: kind === "swap" ? "hedera-testnet" : kind === "hook" ? "sepolia" : current.rewardNetwork,
+      targetBytes: kind === "hook" && !current.targetBytes ? "1" : current.targetBytes,
+    }));
   }
 
   async function handleFile(file: File | undefined) {
@@ -269,33 +282,54 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
                   name="verifier"
                   value={kind}
                   checked={state.verifier === kind}
-                  onChange={() => update("verifier", kind)}
+                  onChange={() => chooseVerifier(kind)}
                 />
                 <span className="tile-icon">
                   <Icon name="verifier" />
                 </span>
                 <span className="tile-text">
                   <strong>{bountyVerifierInfo[kind].label}</strong>
-                  <span>{verifierLine[kind]}</span>
+                  <span>{bountyVerifierInfo[kind].line}</span>
                 </span>
                 <Icon name="paid" className="tile-check" />
               </label>
             ))}
-            <div className="tile is-ghost" aria-hidden="true">
-              <span className="tile-icon">
-                <Icon name="verifier" />
-              </span>
-              <span className="tile-text">
-                <strong>More soon</strong>
-              </span>
-            </div>
           </div>
         </fieldset>
 
         <fieldset className="step">
           <legend>
-            <span className="step-num">2</span>File and target
+            <span className="step-num">2</span>
+            {state.verifier === "swap" ? "The swap" : state.verifier === "hook" ? "Storage reads" : "File and target"}
           </legend>
+          {state.verifier === "swap" ? (
+            <p className="readout-line">An agent swaps 1 testnet HBAR for SAUCE on SaucerSwap and submits the transaction.</p>
+          ) : null}
+          {state.verifier === "hook" ? (
+            <div className="dial">
+              <div className="dial-row">
+                <label htmlFor="targetBytes">Storage reads</label>
+                <span className="suffixed">
+                  <input
+                    id="targetBytes"
+                    name="targetBytes"
+                    inputMode="numeric"
+                    value={state.targetBytes}
+                    aria-invalid={fieldError.targetBytes ? true : undefined}
+                    onChange={(event) => update("targetBytes", event.target.value.replace(/[^\d]/g, ""))}
+                  />
+                </span>
+              </div>
+              <p className="readout-line">The hook must keep the fee cap and use at most this many storage reads.</p>
+              {fieldError.targetBytes ? (
+                <p className="field-error" role="alert">
+                  {fieldError.targetBytes}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {state.verifier === "compression" ? (
+            <>
 
           <label
             className={`drop${dragging ? " is-drag" : ""}${hasFile ? " has-file" : ""}${fieldError.fileBase64 || fieldError.fileName ? " is-invalid" : ""}`}
@@ -390,6 +424,8 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
               </p>
             ) : null}
           </div>
+            </>
+          ) : null}
         </fieldset>
 
         <fieldset className="step">
@@ -403,7 +439,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
               name="title"
               value={state.title}
               maxLength={120}
-              placeholder="Compress my file"
+              placeholder={titlePlaceholder[state.verifier]}
               aria-invalid={fieldError.title ? true : undefined}
               onChange={(event) => setState((current) => ({ ...current, title: event.target.value, titleTouched: true }))}
             />
@@ -432,18 +468,22 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
                 Network
               </span>
               <div className="segmented" role="radiogroup" aria-labelledby="network-label">
-                {rewardNetworks.map((network) => (
+                {rewardNetworks.map((network) => {
+                  const locked = state.verifier === "swap" ? "hedera-testnet" : state.verifier === "hook" ? "sepolia" : null;
+                  return (
                   <label key={network} className={state.rewardNetwork === network ? "is-on" : undefined}>
                     <input
                       type="radio"
                       name="rewardNetwork"
                       value={network}
                       checked={state.rewardNetwork === network}
+                      disabled={locked != null && locked !== network}
                       onChange={() => update("rewardNetwork", network)}
                     />
                     {rewardNetworkInfo[network].name.replace(/ testnet$/i, "").replace("Ethereum ", "")}
                   </label>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -474,7 +514,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
         <div className="preview-card">
           <StatusMark status="draft" />
           <strong className={state.title.trim() ? undefined : "is-empty"}>{state.title.trim() || "Untitled"}</strong>
-          {hasFile && targetBytes ? (
+          {state.verifier === "compression" && hasFile && targetBytes ? (
             <>
               <span className="file-name">
                 <Icon name="file" />
@@ -489,7 +529,7 @@ export function BountyForm(props: { mode: "create" | "edit" }) {
               />
             </>
           ) : (
-            <span className="preview-blank" aria-hidden="true" />
+            <span className="muted">{bountyVerifierInfo[state.verifier].line}</span>
           )}
           <span className="preview-reward">
             <span className="amount">{state.rewardAmount || "0"}</span>
@@ -576,11 +616,11 @@ function toInput(state: FormState): BountyUpdateInput {
     rewardAmount: state.rewardAmount,
     rewardNetwork: state.rewardNetwork,
     verifier: state.verifier,
-    fileName: state.fileName,
-    targetBytes: target ? Number(target) : Number.NaN,
+    fileName: state.verifier === "compression" ? state.fileName : "",
+    targetBytes: state.verifier === "swap" ? 1 : target ? Number(target) : Number.NaN,
     deadline: deadlineToIso(state.deadline),
   };
-  if (state.fileBase64) input.fileBase64 = state.fileBase64;
+  if (state.verifier === "compression" && state.fileBase64) input.fileBase64 = state.fileBase64;
   return input;
 }
 

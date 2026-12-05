@@ -1,7 +1,7 @@
 import {
   bountyStatuses,
   bountyVerifierInfo,
-  compressionVerifier,
+  bountyVerifiers,
   type ActivityEvent,
   agentPresence,
   type AgentProfile,
@@ -127,7 +127,7 @@ export function draftRecord(
     rewardNetwork: draft.rewardNetwork,
     deadline: new Date(draft.deadline).toISOString(),
     verifier: draft.verifier,
-    task: { fileName: draft.fileName, byteLength, targetBytes: draft.targetBytes },
+    task: { fileName: draft.fileName, byteLength, targetBytes: draft.targetBytes ?? 0 },
     status: "draft",
     createdAt,
     updatedAt,
@@ -244,10 +244,10 @@ export async function markPublished(db: D1Database, input: { id: string; verifie
   const result = await db
     .prepare(
       `UPDATE bounties SET
-        status = 'published', verifier_name = ?, verifier_details = ?, verifier_address = ?, updated_at = ?
+        status = 'published', verifier_address = ?, updated_at = ?
       WHERE id = ? AND status = 'draft' AND payload_bytes IS NOT NULL AND target_bytes IS NOT NULL`,
     )
-    .bind(compressionVerifier.name, compressionVerifier.details, input.verifierAddress, input.updatedAt, input.id)
+    .bind(input.verifierAddress, input.updatedAt, input.id)
     .run();
   return (result.meta.changes ?? 0) > 0;
 }
@@ -292,30 +292,49 @@ export async function touchAgent(db: D1Database, address: string, seenAt: string
   await db.prepare("UPDATE agents SET last_seen_at = ? WHERE address = ?").bind(seenAt, address).run();
 }
 
-export async function recentChecks(db: D1Database): Promise<VerifierCheck[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT s.verdict, s.reason, s.created_at, b.id AS bounty_id, b.title
-       FROM submissions s JOIN bounties b ON b.id = s.bounty_id
-       ORDER BY s.created_at DESC LIMIT 24`,
-    )
-    .all<{ verdict: string; reason: string | null; created_at: string; bounty_id: string; title: string }>();
+export async function recentChecks(db: D1Database, verifier?: BountyVerifier): Promise<VerifierCheck[]> {
+  const statement = verifier
+    ? db
+        .prepare(
+          `SELECT s.verdict, s.reason, s.created_at, b.id AS bounty_id, b.title
+           FROM submissions s JOIN bounties b ON b.id = s.bounty_id
+           WHERE b.verifier_kind = ?
+           ORDER BY s.created_at DESC LIMIT 24`,
+        )
+        .bind(verifier)
+    : db.prepare(
+        `SELECT s.verdict, s.reason, s.created_at, b.id AS bounty_id, b.title
+         FROM submissions s JOIN bounties b ON b.id = s.bounty_id
+         ORDER BY s.created_at DESC LIMIT 24`,
+      );
+  const { results } = await statement.all<{ verdict: string; reason: string | null; created_at: string; bounty_id: string; title: string }>();
   return results.flatMap((row) => {
     if (row.verdict !== "accepted" && row.verdict !== "rejected") return [];
     return [{ bountyId: row.bounty_id, title: row.title, verdict: row.verdict, reason: row.reason, createdAt: row.created_at }];
   });
 }
 
-export async function checkStats(db: D1Database): Promise<VerifierStats> {
-  const row = await db
-    .prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM submissions) AS checks,
-         (SELECT COUNT(*) FROM submissions WHERE verdict = 'accepted') AS accepted,
-         (SELECT COUNT(*) FROM bounties WHERE status = 'funded') AS live,
-         (SELECT COUNT(*) FROM bounties WHERE status = 'paid') AS paid`,
-    )
-    .first<{ checks: number; accepted: number; live: number; paid: number }>();
+export async function checkStats(db: D1Database, verifier?: BountyVerifier): Promise<VerifierStats> {
+  const row = verifier
+    ? await db
+        .prepare(
+          `SELECT
+             (SELECT COUNT(*) FROM submissions s JOIN bounties b ON b.id = s.bounty_id WHERE b.verifier_kind = ?) AS checks,
+             (SELECT COUNT(*) FROM submissions s JOIN bounties b ON b.id = s.bounty_id WHERE b.verifier_kind = ? AND s.verdict = 'accepted') AS accepted,
+             (SELECT COUNT(*) FROM bounties WHERE status = 'funded' AND verifier_kind = ?) AS live,
+             (SELECT COUNT(*) FROM bounties WHERE status = 'paid' AND verifier_kind = ?) AS paid`,
+        )
+        .bind(verifier, verifier, verifier, verifier)
+        .first<{ checks: number; accepted: number; live: number; paid: number }>()
+    : await db
+        .prepare(
+          `SELECT
+             (SELECT COUNT(*) FROM submissions) AS checks,
+             (SELECT COUNT(*) FROM submissions WHERE verdict = 'accepted') AS accepted,
+             (SELECT COUNT(*) FROM bounties WHERE status = 'funded') AS live,
+             (SELECT COUNT(*) FROM bounties WHERE status = 'paid') AS paid`,
+        )
+        .first<{ checks: number; accepted: number; live: number; paid: number }>();
   const checks = row?.checks ?? 0;
   const accepted = row?.accepted ?? 0;
   return { checks, accepted, rejected: checks - accepted, live: row?.live ?? 0, paid: row?.paid ?? 0 };
@@ -814,7 +833,7 @@ function toBounty(row: BountyRow): Bounty {
     rewardAmount: row.reward_amount,
     rewardNetwork: row.reward_network,
     deadline: row.deadline,
-    verifier: "compression",
+    verifier: bountyVerifiers.find((item) => item === row.verifier_kind) ?? "compression",
     task:
       row.payload_bytes == null || row.target_bytes == null
         ? null

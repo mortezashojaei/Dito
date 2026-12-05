@@ -86,14 +86,17 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
       case "draft": {
         if (!token) return { tone: "quiet", icon: "draft", title: "Draft", line: "Not published yet." };
         if (!bounty.task) return { tone: "act", icon: "file", title: "Add a file and target", link: { label: "Edit", to: `/bounties/${bounty.id}/edit` } };
-        if (bounty.verifier !== "compression") {
-          return { tone: "quiet", icon: "lock", title: "Saved as a draft", line: "Only compression can be funded.", link: { label: "Edit", to: `/bounties/${bounty.id}/edit` } };
-        }
+        const lock =
+          bounty.verifier === "swap"
+            ? "Locks the swap."
+            : bounty.verifier === "hook"
+              ? "Locks the hook and the storage-read target."
+              : "Locks the file and target.";
         return {
           tone: "act",
           icon: "lock",
           title: "Ready to publish",
-          line: ready ? "Locks the file and target." : `${bounty.rewardNetwork === "hedera-testnet" ? "Hedera" : "Sepolia"} escrow isn't set up here.`,
+          line: ready ? lock : `${bounty.rewardNetwork === "hedera-testnet" ? "Hedera" : "Sepolia"} escrow isn't set up here.`,
           link: { label: "Edit", to: `/bounties/${bounty.id}/edit` },
           action: { label: "Publish", busy: "Publishing…", disabled: !ready, run: publish },
         };

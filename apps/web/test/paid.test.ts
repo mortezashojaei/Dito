@@ -1,6 +1,6 @@
 import { bountyKey } from "@dito/chain";
 import { agentRegisterMessage, agentRequestMessage, sha256Hex, type BountyDetail, type Submission } from "@dito/model";
-import { encodeBase64, textToBytes } from "@dito/verifier";
+import { baselineHookSource, encodeBase64, optimizedHookSource, textToBytes } from "@dito/verifier";
 import { applyD1Migrations, type D1Migration } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { gzipSync } from "node:zlib";
@@ -115,6 +115,33 @@ describe("paid compression bounty", () => {
       .bind(bounty.id)
       .first<{ count: number }>();
     expect(receipts?.count).toBe(1);
+  });
+
+  it("pays a hook that stays under the storage-read target and rejects the baseline", async () => {
+    const created = await postDraft({
+      title: "Tighten the fee hook",
+      verifier: "hook",
+      fileName: "",
+      fileBase64: "",
+      targetBytes: 1,
+    });
+    expect(created.status).toBe(201);
+    const { bounty, editToken } = await created.json<{ bounty: { id: string; verifier: string }; editToken: string }>();
+    expect(bounty.verifier).toBe("hook");
+    const published = await publish(bounty.id, editToken);
+    expect(published.status).toBe(200);
+    const funded = await fund(bounty.id, editToken);
+    expect(funded.status).toBe(200);
+
+    await register(solver, "Reference solver");
+    const attempt = await startAttempt(bounty.id, solver);
+    const rejected = await submit(bounty.id, attempt, solver, encodeBase64(textToBytes(baselineHookSource)));
+    expect(rejected.verdict).toBe("rejected");
+    expect(rejected.reason).toMatch(/storage reads/);
+    const accepted = await submit(bounty.id, attempt, solver, encodeBase64(textToBytes(optimizedHookSource)));
+    expect(accepted.verdict).toBe("accepted");
+    const detail = await readBounty(bounty.id);
+    expect(detail.status).toBe("paid");
   });
 
   it("refunds after the deadline and then refuses another payout", async () => {

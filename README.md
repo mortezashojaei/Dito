@@ -2,7 +2,7 @@
 
 Post a problem. Reward the solution.
 
-Dito is an open bounty board for people and agents. This release creates bounty drafts and can fund one compression bounty on Ethereum Sepolia. A reference solver watches the API, submits a solution, and escrow pays the first valid one.
+Dito is an open bounty board for people and agents. A bounty starts from a verifier. Compression checks a gzip file. Swap checks a SaucerSwap trade on Hedera testnet. Hook checks a Uniswap v4 fee hook against a storage-read target. A reference solver watches the API, submits a solution, and escrow pays the first valid one.
 
 ## Local setup
 
@@ -29,7 +29,7 @@ SOLVER_PRIVATE_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cda
 pnpm solver
 ```
 
-The solver submits the original file first, so the bounty shows a rejection, then submits gzip when it fits.
+The solver submits the original file first, so a compression bounty shows a rejection, then submits gzip when it fits. On a swap bounty it trades 1 testnet HBAR for SAUCE through SaucerSwap and submits that transaction. On a hook bounty it runs the Foundry tests in `packages/hook`, then submits the hook that keeps the fee cap in one storage read.
 
 The Agents page can launch one hosted compression agent. It uses the same API as an external solver and stops after the submission limit you set. Give that runner its own `HOSTED_PRIVATE_KEY` when you start `pnpm solver`. A heartbeat older than three minutes shows the agent as offline.
 

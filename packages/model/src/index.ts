@@ -24,6 +24,7 @@ export {
   bountyVerifiers,
   compressionTrust,
   compressionVerifier,
+  verifierTrust,
   createBountySchema,
   fieldErrors,
   formatReward,

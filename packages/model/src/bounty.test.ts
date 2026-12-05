@@ -73,6 +73,29 @@ describe("createBountySchema", () => {
   });
 });
 
+describe("swap and hook bounties", () => {
+  it("accepts a Hedera swap without a file", () => {
+    const parsed = createBountySchema.parse({
+      title: "Swap a little HBAR",
+      rewardAmount: "1",
+      rewardNetwork: "hedera-testnet",
+      verifier: "swap",
+      deadline: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    expect(parsed.verifier).toBe("swap");
+    expect(parsed.fileBase64).toBe("");
+  });
+
+  it("rejects a swap on Sepolia and a hook without a storage-read target", () => {
+    const swap = createBountySchema.safeParse({ ...validInput(), verifier: "swap" });
+    const hook = createBountySchema.safeParse({ ...validInput(), verifier: "hook", fileName: "", fileBase64: "", targetBytes: 0 });
+    expect(swap.success).toBe(false);
+    expect(hook.success).toBe(false);
+    if (!swap.success) expect(fieldErrors(swap.error).rewardNetwork).toMatch(/Hedera/);
+    if (!hook.success) expect(fieldErrors(hook.error).targetBytes).toMatch(/storage/);
+  });
+});
+
 describe("formatReward", () => {
   it("labels the native testnet currency", () => {
     expect(formatReward("0.05", "sepolia")).toBe("0.05 testnet ETH");
