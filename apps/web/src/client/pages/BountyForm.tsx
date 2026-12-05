@@ -19,7 +19,7 @@ import { Figures } from "../components/Marks";
 import { saveOwnerToken } from "../owner-token";
 import { deadlineToIso, formatBytes, toDateTimeLocalValue } from "../format";
 import { fundWithWallet, walletError } from "../wallet";
-import { readPayment, savePayment, clearPayment, type PendingPayment } from "../payment-session";
+import { readPayment, savePayment, clearPayment, assertPaymentNetwork, type PendingPayment } from "../payment-session";
 import { usePageTitle } from "../use-page-title";
 
 type FormState = {
@@ -66,12 +66,14 @@ export function BountyForm() {
   async function finishPayment(pending: PendingPayment) {
     // Always use the server's immutable terms, including after a reload.
     const session = await fetchPaymentSession(pending.session.id, pending.token);
+    assertPaymentNetwork(session, pending.session.rewardNetwork);
+    if (session.id !== pending.session.id) throw new Error("The checkout changed. No payment was sent.");
     let next = { ...pending, session };
     if (!session.completed && session.mode !== "memory" && !next.txHash) {
       if (Date.parse(session.deadline) <= Date.now()) {
         throw new Error("This checkout has expired. Cancel it and choose a new deadline, or confirm an existing payment below.");
       }
-      setProgress("Confirm payment in your wallet…");
+      setProgress(`Confirm payment on ${rewardNetworkInfo[session.rewardNetwork].name} in your wallet…`);
       const txHash = await fundWithWallet({ escrow: session.escrowAddress, bountyId: session.id,
         verifier: session.verifierAddress, rewardAmount: session.rewardAmount,
         deadline: session.deadline, network: session.rewardNetwork });
@@ -139,14 +141,19 @@ export function BountyForm() {
 
   function update<Key extends keyof FormState>(key: Key, value: FormState[Key]) {
     setState((current) => ({ ...current, [key]: value }));
+    if (key === "rewardNetwork") {
+      const incompatible = (state.verifier === "swap" && value !== "hedera-testnet") || (state.verifier === "hook" && value !== "sepolia");
+      setFieldError((current) => ({ ...current, verifier: incompatible ? "Choose a verifier available on the selected network." : "" }));
+    }
     if (fieldError[key]) setFieldError(({ [key]: _gone, ...rest }) => rest);
   }
 
   function chooseVerifier(kind: BountyVerifier) {
+    setFieldError((current) => ({ ...current, verifier: "", rewardNetwork: "" }));
     setState((current) => ({
       ...current,
       verifier: kind,
-      rewardNetwork: kind === "swap" ? "hedera-testnet" : kind === "hook" ? "sepolia" : current.rewardNetwork,
+
       targetBytes: kind === "hook" && !current.targetBytes ? "1" : current.targetBytes,
     }));
   }
@@ -202,6 +209,7 @@ export function BountyForm() {
     try {
       setProgress("Preparing payment…");
       const pending = await preparePayment(parsed.data);
+      assertPaymentNetwork(pending.session, parsed.data.rewardNetwork);
       // Store recovery information before opening the wallet.
       if (!savePayment(pending)) throw new Error("Enable browser storage before paying so your payment can be recovered.");
       setPayment(pending);
@@ -220,7 +228,8 @@ export function BountyForm() {
   if (payment) {
     const session = payment.session;
     return <section className="stack">
-      <h1>{payment.txHash ? "Confirming your bounty" : "Pay & publish"}</h1>
+      <h1>{payment.txHash ? "Confirming your bounty" : "Resume payment"}</h1>
+      <p><strong>Payment network: {rewardNetworkInfo[session.rewardNetwork].name}</strong></p>
       <h2>{session.title}</h2>
       <p>{session.rewardAmount} {rewardNetworkInfo[session.rewardNetwork].unit} goes into escrow. Your bounty appears as soon as payment is confirmed.</p>
       {session.mode === "memory" ? <p>Local simulation: no real payment is sent.</p> : null}
@@ -228,7 +237,7 @@ export function BountyForm() {
       {payment.txHash ? <p className="muted" style={{ overflowWrap: "anywhere" }}>Transaction: {payment.txHash}</p> : null}
       {formError ? <p className="form-error" role="alert">{formError}</p> : null}
       <button className="button" disabled={saving} onClick={() => void runPayment(payment)}>
-        {saving ? progress : payment.txHash ? "Check payment & publish" : session.mode === "memory" ? "Simulate payment & publish" : "Pay & publish"}
+        {saving ? progress : payment.txHash ? "Check payment & publish" : session.mode === "memory" ? "Simulate payment & publish" : `Pay & publish on ${rewardNetworkInfo[session.rewardNetwork].name}`}
       </button>
       {paymentFailed && !saving ? <button className="button secondary" onClick={() => {
         const retry = { session: payment.session, token: payment.token };
@@ -272,9 +281,37 @@ export function BountyForm() {
         ) : null}
 
         <fieldset className="step" disabled={saving}>
+          <legend><span className="step-num">1</span>Payment network</legend>
+            <div className="field">
+              <span className="label" id="network-label">
+                Network
+              </span>
+              <div className="segmented" role="radiogroup" aria-labelledby="network-label">
+                {rewardNetworks.map((network) => {
+                  return (
+                  <label key={network} className={state.rewardNetwork === network ? "is-on" : undefined}>
+                    <input
+                      type="radio"
+                      name="rewardNetwork"
+                      value={network}
+                      checked={state.rewardNetwork === network}
+                      onChange={() => update("rewardNetwork", network)}
+                    />
+                    {rewardNetworkInfo[network].name.replace(/ testnet$/i, "").replace("Ethereum ", "")}
+                  </label>
+                  );
+                })}
+              </div>
+            </div>
+          <p className="muted">This is where you fund the reward. Changing a verifier never changes this selection.</p>
+          {fieldError.rewardNetwork ? <p className="field-error">{fieldError.rewardNetwork}</p> : null}
+        </fieldset>
+
+        <fieldset className="step" disabled={saving}>
           <legend>
-            <span className="step-num">1</span>Verifier
+            <span className="step-num">2</span>Verifier
           </legend>
+          {fieldError.verifier ? <p className="field-error">{fieldError.verifier}</p> : null}
           <div className="tiles" role="radiogroup" aria-label="Verifier">
             {bountyVerifiers.map((kind) => (
               <label key={kind} className={state.verifier === kind ? "tile is-on" : "tile"}>
@@ -282,6 +319,7 @@ export function BountyForm() {
                   type="radio"
                   name="verifier"
                   value={kind}
+                  disabled={(kind === "swap" && state.rewardNetwork !== "hedera-testnet") || (kind === "hook" && state.rewardNetwork !== "sepolia")}
                   checked={state.verifier === kind}
                   onChange={() => chooseVerifier(kind)}
                 />
@@ -291,6 +329,7 @@ export function BountyForm() {
                 <span className="tile-text">
                   <strong>{bountyVerifierInfo[kind].label}</strong>
                   <span>{bountyVerifierInfo[kind].line}</span>
+                  {kind === "swap" ? <small>Hedera testnet only</small> : kind === "hook" ? <small>Sepolia only</small> : <small>Both networks</small>}
                 </span>
                 <Icon name="paid" className="tile-check" />
               </label>
@@ -300,7 +339,7 @@ export function BountyForm() {
 
         <fieldset className="step" disabled={saving}>
           <legend>
-            <span className="step-num">2</span>
+            <span className="step-num">3</span>
             {state.verifier === "swap" ? "The swap" : state.verifier === "hook" ? "Storage reads" : "File and target"}
           </legend>
           {state.verifier === "swap" ? (
@@ -431,7 +470,7 @@ export function BountyForm() {
 
         <fieldset className="step" disabled={saving}>
           <legend>
-            <span className="step-num">3</span>Reward
+            <span className="step-num">4</span>Reward
           </legend>
           <div className="field">
             <label htmlFor="title">Title</label>
@@ -464,29 +503,7 @@ export function BountyForm() {
               </span>
               {fieldError.rewardAmount ? <p className="field-error">{fieldError.rewardAmount}</p> : null}
             </div>
-            <div className="field">
-              <span className="label" id="network-label">
-                Network
-              </span>
-              <div className="segmented" role="radiogroup" aria-labelledby="network-label">
-                {rewardNetworks.map((network) => {
-                  const locked = state.verifier === "swap" ? "hedera-testnet" : state.verifier === "hook" ? "sepolia" : null;
-                  return (
-                  <label key={network} className={state.rewardNetwork === network ? "is-on" : undefined}>
-                    <input
-                      type="radio"
-                      name="rewardNetwork"
-                      value={network}
-                      checked={state.rewardNetwork === network}
-                      disabled={locked != null && locked !== network}
-                      onChange={() => update("rewardNetwork", network)}
-                    />
-                    {rewardNetworkInfo[network].name.replace(/ testnet$/i, "").replace("Ethereum ", "")}
-                  </label>
-                  );
-                })}
-              </div>
-            </div>
+
           </div>
 
           <div className="field">
@@ -537,8 +554,8 @@ export function BountyForm() {
             <span className="unit">{unit}</span>
           </span>
         </div>
-        <button className="button is-block" type="submit" disabled={saving}>
-          {saving ? progress : "Pay & publish"}
+        <button className="button is-block" type="submit" disabled={saving || (state.verifier === "swap" && state.rewardNetwork !== "hedera-testnet") || (state.verifier === "hook" && state.rewardNetwork !== "sepolia")}>
+          {saving ? progress : `Pay & publish on ${rewardNetworkInfo[state.rewardNetwork].name}`}
         </button>
         <p className="side-note">
           <Icon name="lock" />

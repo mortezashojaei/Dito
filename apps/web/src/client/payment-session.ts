@@ -14,3 +14,12 @@ export function savePayment(value: PendingPayment): boolean {
 export function clearPayment(): void {
   try { localStorage.removeItem(key); } catch { /* Confirmation stays idempotent if storage is unavailable. */ }
 }
+
+
+export function assertPaymentNetwork(session: PaymentSession, expected: PaymentSession["rewardNetwork"]): void {
+  if (session.rewardNetwork !== expected ||
+      (expected === "sepolia" && session.mode !== "sepolia" && session.mode !== "memory") ||
+      (expected === "hedera-testnet" && session.mode !== "hedera")) {
+    throw new Error("The checkout network does not match your selection. No payment was sent. Cancel this unpaid checkout and try again.");
+  }
+}

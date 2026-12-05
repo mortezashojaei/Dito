@@ -20,7 +20,7 @@ export async function fundWithWallet(input: {
     functionName: "fund",
     args: [bountyKey(input.bountyId), input.verifier, BigInt(deadlineSeconds(input.deadline))],
   });
-  return send(ethereum, { from, to: input.escrow, data, value: toHex(rewardWei(input.rewardAmount)) });
+  return send(ethereum, input.network, { from, to: input.escrow, data, value: toHex(rewardWei(input.rewardAmount)) });
 }
 
 export async function refundWithWallet(input: { escrow: Hex; bountyId: string; network: RewardNetwork; requester: string }): Promise<Hex> {
@@ -31,7 +31,7 @@ export async function refundWithWallet(input: { escrow: Hex; bountyId: string; n
     functionName: "refund",
     args: [bountyKey(input.bountyId)],
   });
-  return send(ethereum, { from, to: input.escrow, data });
+  return send(ethereum, input.network, { from, to: input.escrow, data });
 }
 
 const networks: Record<RewardNetwork, { chainId: string; chainName: string; symbol: string; rpcUrls: string[]; blockExplorerUrls: string[] }> = {
@@ -55,10 +55,12 @@ async function connect(network: RewardNetwork): Promise<{ ethereum: EthereumProv
   const ethereum = window.ethereum;
   const label = networks[network].chainName;
   if (!ethereum) throw new Error(`Connect a wallet that can use ${label}.`);
-  const accounts = (await ethereum.request({ method: "eth_requestAccounts" })) as string[];
+  await ensureNetwork(ethereum, network);
+  const permitted = await ethereum.request({ method: "eth_accounts" }) as string[];
+  const accounts = permitted.length ? permitted : (await ethereum.request({ method: "eth_requestAccounts" })) as string[];
   const from = accounts[0];
   if (!from) throw new Error(`Connect a wallet that can use ${label}.`);
-  await ensureNetwork(ethereum, network);
+  await assertNetwork(ethereum, network);
   const current = await ethereum.request({ method: "eth_accounts" }) as string[];
   if (!current[0]) throw new Error("Connect your wallet again.");
   window.dispatchEvent(new Event("dito-wallet-change"));
@@ -67,6 +69,7 @@ async function connect(network: RewardNetwork): Promise<{ ethereum: EthereumProv
 
 async function ensureNetwork(ethereum: EthereumProvider, network: RewardNetwork): Promise<void> {
   const chain = networks[network];
+  if (await isSelectedNetwork(ethereum, network)) return;
   try {
     await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chain.chainId }] });
   } catch (error) {
@@ -84,11 +87,24 @@ async function ensureNetwork(ethereum: EthereumProvider, network: RewardNetwork)
         },
       ],
     });
+    // Adding a network does not guarantee that the wallet selected it.
+    await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chain.chainId }] });
   }
+  await assertNetwork(ethereum, network);
 }
 
-async function send(ethereum: EthereumProvider, tx: { from: Hex; to: Hex; data: Hex; value?: Hex }): Promise<Hex> {
-  const hash = await ethereum.request({ method: "eth_sendTransaction", params: [tx] });
+async function isSelectedNetwork(ethereum: EthereumProvider, network: RewardNetwork): Promise<boolean> {
+  const chainId = await ethereum.request({ method: "eth_chainId" });
+  return typeof chainId === "string" && chainId.toLowerCase() === networks[network].chainId;
+}
+
+async function assertNetwork(ethereum: EthereumProvider, network: RewardNetwork): Promise<void> {
+  if (!await isSelectedNetwork(ethereum, network)) throw new Error(`Switch your wallet to ${networks[network].chainName}. No transaction was sent.`);
+}
+
+async function send(ethereum: EthereumProvider, network: RewardNetwork, tx: { from: Hex; to: Hex; data: Hex; value?: Hex }): Promise<Hex> {
+  await assertNetwork(ethereum, network);
+  const hash = await ethereum.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: networks[network].chainId }] });
   if (typeof hash !== "string" || !hash.startsWith("0x")) throw new Error("The wallet did not return a transaction.");
   return hash as Hex;
 }
