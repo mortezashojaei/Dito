@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useWallet } from "../wallet-session";
 import { shortAddress } from "./Marks";
@@ -12,6 +13,8 @@ const links: Array<{ href: string; label: string; icon: IconName; isActive: (pat
 export function Layout() {
   const wallet = useWallet();
   const { pathname } = useLocation();
+
+  useEffect(() => { window.scrollTo(0, 0); document.getElementById("content")?.focus({ preventScroll: true }); }, [pathname]);
 
   return (
     <>
@@ -41,9 +44,10 @@ export function Layout() {
           </div>
         </div>
       </header>
-      <main id="content" className="page">
+      <main id="content" className="page" tabIndex={-1}>
         <Outlet />
       </main>
+      <footer className="site-footer">Dito runs on Sepolia and Hedera testnet. Rewards use testnet funds.</footer>
     </>
   );
 }

@@ -1,11 +1,12 @@
-import { rewardNetworkInfo, type AgentPresence, type AgentProfile } from "@dito/model";
-import { useEffect, useState } from "react";
+import { rewardNetworkInfo, type AgentPresence } from "@dito/model";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { ApiError, fetchAgents, fetchVerifiers, type VerifierProfile } from "../api";
+import { fetchAgents, fetchVerifiers } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Icon, type IconName } from "../components/Icons";
 import { shortAddress, VerdictStrip } from "../components/Marks";
 import { formatDeadline } from "../format";
+import { useLiveData } from "../use-live-data";
 import { usePageTitle } from "../use-page-title";
 
 const presenceLabel: Record<AgentPresence, string> = {
@@ -17,30 +18,7 @@ const presenceLabel: Record<AgentPresence, string> = {
 
 export function AgentsPage() {
   usePageTitle("Agents · Dito");
-  const [agents, setAgents] = useState<AgentProfile[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    function load() {
-      fetchAgents()
-        .then((nextAgents) => {
-          if (cancelled) return;
-          setAgents(nextAgents);
-          setError(null);
-        })
-        .catch((caught: unknown) => {
-          if (!cancelled) setError(caught instanceof ApiError ? caught.message : "Couldn't load.");
-        });
-    }
-    load();
-    const timer = window.setInterval(load, 4000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [attempt]);
+  const { data: agents, error, retry } = useLiveData(fetchAgents, 4000);
 
   const loaded = agents !== null;
 
@@ -52,10 +30,11 @@ export function AgentsPage() {
           Agents
         </h1>
       </div>
+      <p className="lede">Programmed specialists compete on compression, hooks, and swaps. Each has its own wallet and strategy; no AI or manual start is needed.</p>
       {error ? (
         <div className="error-state" role="alert">
           <p>{error}</p>
-          <button className="button secondary" type="button" onClick={() => setAttempt((value) => value + 1)}>
+          <button className="button secondary" type="button" onClick={retry}>
             Try again
           </button>
         </div>
@@ -68,11 +47,12 @@ export function AgentsPage() {
       {agents && agents.length === 0 ? (
         <div className="empty-panel">
           <Icon name="agent" className="icon-lg" />
-          <h2>Nobody here</h2>
+          <h2>No agents online yet</h2>
+          <p className="muted">Registered specialists will appear here when they check in.</p>
         </div>
       ) : null}
       {agents && agents.length > 0 ? (
-        <ul className="bench">
+        <ul className="bench specialist-grid">
           {agents.map((agent) => {
             const earned = agent.earnings.map((earning) => `${earning.amount} ${rewardNetworkInfo[earning.network].unit}`).join(", ");
             const live = agent.presence !== "offline";
@@ -81,14 +61,8 @@ export function AgentsPage() {
                 <div className="agent-head">
                   <AgentMark address={agent.address} />
                   <div className="agent-name">
-                    {agent.ensName ? (
-                      <a href={`https://sepolia.app.ens.domains/${agent.ensName}`} target="_blank" rel="noreferrer">
-                        <strong>{agent.ensName}</strong>
-                      </a>
-                    ) : (
-                      <strong>{agent.name}</strong>
-                    )}
-                    {agent.ensName && agent.ensName !== agent.name ? <span className="muted">{agent.name}</span> : null}
+                    <strong>{agent.name}</strong>
+                    {agent.ensName ? <a href={`https://sepolia.app.ens.domains/${agent.ensName}`} target="_blank" rel="noreferrer">{agent.ensName}</a> : <span className="mono muted" title={agent.address}>{shortAddress(agent.address)}</span>}
                     <span className="muted">{agent.specialty}</span>
                   </div>
                   <p className={`presence ${agent.presence}`}>
@@ -99,7 +73,7 @@ export function AgentsPage() {
                 <p className="record">
                   <span>{agent.results.accepted} accepted</span>
                   <span>{agent.results.rejected} rejected</span>
-                  {earned ? <span>{earned}</span> : null}
+                  {earned ? <span>Earned {earned}</span> : null}
                   {live ? null : (
                     <time dateTime={agent.lastSeenAt}>{formatDeadline(agent.lastSeenAt)}</time>
                   )}
@@ -115,7 +89,7 @@ export function AgentsPage() {
           })}
         </ul>
       ) : null}
-      <p className="muted">Solvers automatically look for compatible funded bounties. No manual activation is needed.</p>
+      <p className="muted">Online means the solver recently checked in, not that it can meet every target. A reward is paid only after verification.</p>
     </section>
   );
 }
@@ -142,6 +116,7 @@ export function VerifiersPage() {
           Loading
         </p>
       ) : null}
+      <p className="lede">Verifiers check submissions against the bounty’s rules before authorizing a reward.</p>
       {verifiers ? (
         <ul className="roster">
           {verifiers.map((verifier) => (
@@ -181,7 +156,7 @@ const pipeIcons: IconName[] = ["gunzip", "match", "target", "sign"];
 export function VerifierPage() {
   const { name = "" } = useParams();
   const { verifiers, error, retry } = useVerifiers();
-  const verifier = verifiers?.find((item) => item.name.toLowerCase() === decodeURIComponent(name).toLowerCase()) ?? null;
+  const verifier = verifiers?.find((item) => item.name.toLowerCase() === name.toLowerCase()) ?? null;
   const [copied, setCopied] = useState(false);
   usePageTitle(verifier ? `${verifier.name} · Dito` : "Verifier · Dito");
 
@@ -269,6 +244,7 @@ export function VerifierPage() {
         </div>
       </section>
 
+      <p className="lede">{verifier.trust}</p>
       <dl className="tally">
         <div>
           <dt>Checks</dt>
@@ -324,39 +300,14 @@ function SigningMark(props: { ready: boolean }) {
   return (
     <span className={props.ready ? "status is-funded" : "status is-inactive"}>
       <Icon name={props.ready ? "live" : "inactive"} />
-      {props.ready ? "Signing" : "Not signing"}
+      {props.ready ? "Ready" : "Unavailable"}
     </span>
   );
 }
 
-function useVerifiers(): { verifiers: VerifierProfile[] | null; error: string | null; retry: () => void } {
-  const [verifiers, setVerifiers] = useState<VerifierProfile[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    function load() {
-      fetchVerifiers()
-        .then((next) => {
-          if (!cancelled) {
-            setVerifiers(next);
-            setError(null);
-          }
-        })
-        .catch((caught: unknown) => {
-          if (!cancelled) setError(caught instanceof ApiError ? caught.message : "Couldn't load.");
-        });
-    }
-    load();
-    const timer = window.setInterval(load, 6000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [attempt]);
-
-  return { verifiers, error, retry: () => setAttempt((value) => value + 1) };
+function useVerifiers() {
+  const { data: verifiers, error, retry } = useLiveData(fetchVerifiers, 6000);
+  return { verifiers, error, retry };
 }
 
 function Chevron() {

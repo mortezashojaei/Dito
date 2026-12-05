@@ -10,14 +10,15 @@ import {
   type BountyVerifier,
   type RewardNetwork,
 } from "@dito/model";
-import { compressGzip, decodeBase64, encodeBase64 } from "@dito/verifier";
+import { compressGzipSearch, decodeBase64, encodeBase64 } from "@dito/verifier";
 import { type DragEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ApiError, preparePayment, fetchPaymentSession, payAndPublish } from "../api";
 import { Icon } from "../components/Icons";
+import { TransactionLink } from "../components/TransactionLink";
 import { Figures } from "../components/Marks";
 import { saveOwnerToken } from "../owner-token";
-import { deadlineToIso, formatBytes, toDateTimeLocalValue } from "../format";
+import { deadlineToIso, formatBytes, formatDeadline, toDateTimeLocalValue } from "../format";
 import { fundWithWallet, walletError } from "../wallet";
 import { readPayment, savePayment, clearPayment, assertPaymentNetwork, type PendingPayment } from "../payment-session";
 import { usePageTitle } from "../use-page-title";
@@ -55,7 +56,7 @@ export function BountyForm() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const fileRead = useRef(0);
   const [payment, setPayment] = useState<PendingPayment | null>(readPayment);
   const [progress, setProgress] = useState("");
   const [paymentFailed, setPaymentFailed] = useState(false);
@@ -119,12 +120,12 @@ export function BountyForm() {
 
   useEffect(() => {
     const bytes = state.fileBase64 ? decodeBase64(state.fileBase64) : null;
-    if (!bytes) {
+    if (!bytes || state.verifier !== "compression") {
       setGzipSize(null);
       return;
     }
     let cancelled = false;
-    void compressGzip(bytes)
+    void compressGzipSearch(bytes)
       .then((gzip) => {
         if (cancelled) return;
         setGzipSize(gzip.byteLength);
@@ -137,7 +138,7 @@ export function BountyForm() {
     return () => {
       cancelled = true;
     };
-  }, [state.fileBase64]);
+  }, [state.fileBase64, state.verifier]);
 
   function update<Key extends keyof FormState>(key: Key, value: FormState[Key]) {
     setState((current) => ({ ...current, [key]: value }));
@@ -149,16 +150,19 @@ export function BountyForm() {
   }
 
   function chooseVerifier(kind: BountyVerifier) {
+    fileRead.current++;
     setFieldError((current) => ({ ...current, verifier: "", rewardNetwork: "" }));
     setState((current) => ({
       ...current,
       verifier: kind,
-      targetBytes: kind === "hook" && !current.targetBytes ? "1" : current.targetBytes,
+      targetBytes: kind === current.verifier ? current.targetBytes : kind === "hook" ? "1" : kind === "compression" && gzipSize != null ? String(gzipSize) : "",
+      title: current.titleTouched ? current.title : kind === "compression" && current.fileName ? `Compress ${current.fileName}` : titlePlaceholder[kind],
     }));
   }
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
+    const version = ++fileRead.current;
     if (file.size === 0) {
       setFieldError((current) => ({ ...current, fileBase64: "That file is empty" }));
       return;
@@ -168,14 +172,19 @@ export function BountyForm() {
       return;
     }
     const name = fileNameOf(file.name);
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bytes: Uint8Array;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); }
+    catch { if (version === fileRead.current) setFieldError((current) => ({ ...current, fileBase64: "Couldn’t read this file. Please choose it again." })); return; }
+    if (version !== fileRead.current) return;
+    const encoded = encodeBase64(bytes);
+    if (encoded !== state.fileBase64) setGzipSize(null);
     setFieldError(({ fileBase64: _a, fileName: _b, ...rest }) => rest);
     setState((current) => ({
       ...current,
       fileName: name,
-      fileBase64: encodeBase64(bytes),
+      fileBase64: encoded,
       byteLength: bytes.byteLength,
-      targetBytes: current.byteLength === bytes.byteLength ? current.targetBytes : "",
+      targetBytes: current.fileBase64 === encoded ? current.targetBytes : "",
       title: current.titleTouched && current.title.trim() ? current.title : `Compress ${name}`,
     }));
   }
@@ -226,15 +235,20 @@ export function BountyForm() {
 
   if (payment) {
     const session = payment.session;
-    return <section className="stack">
+    return <section className="stack checkout" aria-busy={saving}>
+      <p className="crumb"><Link to="/">Bounties</Link> / Checkout</p>
       <h1>{payment.txHash ? "Confirming your bounty" : "Resume payment"}</h1>
-      <p><strong>Payment network: {rewardNetworkInfo[session.rewardNetwork].name}</strong></p>
-      <h2>{session.title}</h2>
-      <p>{session.rewardAmount} {rewardNetworkInfo[session.rewardNetwork].unit} goes into escrow. Your bounty appears as soon as payment is confirmed.</p>
+      <div className="checkout-summary stack">
+        <span className="category-tag">{rewardNetworkInfo[session.rewardNetwork].name}</span>
+        <h2>{session.title}</h2>
+        <div><span className="amount">{session.rewardAmount}</span><span className="unit">{rewardNetworkInfo[session.rewardNetwork].unit} reward + network fee</span></div>
+        <p className="muted">Deadline: {formatDeadline(session.deadline)}. The reward stays in escrow until a verified result is paid, or you reclaim it after the deadline.</p>
+      </div>
       {session.mode === "memory" ? <p>Local simulation: no real payment is sent.</p> : null}
       {payment.txHash ? <p>Payment sent. Retrying confirmation will not charge you again.</p> : null}
-      {payment.txHash ? <p className="muted" style={{ overflowWrap: "anywhere" }}>Transaction: {payment.txHash}</p> : null}
+      {payment.txHash ? <p className="muted">Payment transaction: <TransactionLink hash={payment.txHash} network={session.rewardNetwork} local={session.mode === "memory"} /></p> : null}
       {formError ? <p className="form-error" role="alert">{formError}</p> : null}
+      {saving ? <p className="loading" role="status">{progress}</p> : null}
       <button className="button" disabled={saving} onClick={() => void runPayment(payment)}>
         {saving ? progress : payment.txHash ? "Check payment & publish" : session.mode === "memory" ? "Simulate payment & publish" : `Pay & publish on ${rewardNetworkInfo[session.rewardNetwork].name}`}
       </button>
@@ -243,9 +257,10 @@ export function BountyForm() {
         savePayment(retry); setPayment(retry); setPaymentFailed(false); setFormError(null);
       }}>Try payment again</button> : null}
       {!payment.txHash && !saving ? <>
-        <details><summary>Already sent payment?</summary>
+        <details className="recovery-panel"><summary>Already sent payment?</summary>
+          <p className="muted">Paste the transaction hash from this network to check your payment without paying again.</p>
           <label htmlFor="payment-hash">Transaction hash</label>
-          <input id="payment-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)} />
+          <input id="payment-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value.trim())} />
           <button className="button secondary" disabled={!/^0x[0-9a-fA-F]{64}$/.test(recoveryHash)} onClick={() => {
             const recovered = { ...payment, txHash: recoveryHash };
             savePayment(recovered); setPayment(recovered); void runPayment(recovered);
@@ -272,7 +287,8 @@ export function BountyForm() {
           <p className="crumb">
             <Link to="/">Bounties</Link>
           </p>
-          <h1>New bounty</h1>
+          <h1>Post a bounty</h1>
+          <p className="lede">Set the task and reward. Payment publishes it for specialists to attempt.</p>
         </div>
 
         {formError ? (
@@ -298,19 +314,19 @@ export function BountyForm() {
                       checked={state.rewardNetwork === network}
                       onChange={() => update("rewardNetwork", network)}
                     />
-                    {rewardNetworkInfo[network].name.replace(/ testnet$/i, "").replace("Ethereum ", "")}
+                    {rewardNetworkInfo[network].name}
                   </label>
                   );
                 })}
               </div>
             </div>
-          <p className="muted">This is where you fund the reward. Changing a verifier never changes this selection.</p>
+          <p className="muted">Use testnet funds on this network for the reward and transaction fee.</p>
           {fieldError.rewardNetwork ? <p className="field-error">{fieldError.rewardNetwork}</p> : null}
         </fieldset>
 
         <fieldset className="step" disabled={saving}>
           <legend>
-            <span className="step-num">2</span>Verifier
+            <span className="step-num">2</span>Task type
           </legend>
           {fieldError.verifier ? <p className="field-error">{fieldError.verifier}</p> : null}
           <div className="tiles" role="radiogroup" aria-label="Verifier">
@@ -389,7 +405,6 @@ export function BountyForm() {
             onDrop={handleDrop}
           >
             <input
-              ref={fileInput}
               id="fileBase64"
               className="sr-only"
               type="file"
@@ -461,9 +476,9 @@ export function BountyForm() {
                     </button>
                   ))}
                 </div>
-                <p id="target-readout" className={`readout-line${difficulty ? ` is-${difficulty}` : ""}`} aria-live="polite">
+                <div id="target-readout" className={`readout-line${difficulty ? ` is-${difficulty}` : ""}`} aria-live="polite">
                   <GzipNote byteLength={state.byteLength} gzipSize={gzipSize} targetBytes={targetBytes} />
-                </p>
+                </div>
               </>
             ) : null}
             {fieldError.targetBytes ? (
@@ -478,7 +493,7 @@ export function BountyForm() {
 
         <fieldset className="step" disabled={saving}>
           <legend>
-            <span className="step-num">4</span>Reward
+            <span className="step-num">4</span>Reward and deadline
           </legend>
           <div className="field">
             <label htmlFor="title">Title</label>
@@ -531,6 +546,7 @@ export function BountyForm() {
               aria-invalid={fieldError.deadline ? true : undefined}
               onChange={(event) => update("deadline", event.target.value)}
             />
+            <p className="hint">Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). Refunds become available after this deadline if the bounty is unpaid.</p>
             {fieldError.deadline ? <p className="field-error">{fieldError.deadline}</p> : null}
           </div>
         </fieldset>
@@ -538,7 +554,8 @@ export function BountyForm() {
 
       <aside className="composer-side" aria-label="Preview">
         <div className="preview-card">
-          <span className="muted">Preview</span>
+          <span className="eyebrow">Review your bounty</span>
+          <span className="category-tag">{rewardNetworkInfo[state.rewardNetwork].name}</span>
           <strong className={state.title.trim() ? undefined : "is-empty"}>{state.title.trim() || "Untitled"}</strong>
           {state.verifier === "compression" && hasFile && targetBytes ? (
             <>
@@ -565,9 +582,10 @@ export function BountyForm() {
         <button className="button is-block" type="submit" disabled={saving || needsNetworkChange}>
           {saving ? progress : `Pay & publish on ${rewardNetworkInfo[state.rewardNetwork].name}`}
         </button>
+        {needsNetworkChange ? <p className="field-error">Choose the required payment network in step 2 to continue.</p> : null}
         <p className="side-note">
           <Icon name="lock" />
-          Pay the reward into escrow to publish immediately. Published terms cannot be changed.
+          Your wallet will ask you to confirm the reward plus a network fee. Published terms cannot be changed.
         </p>
       </aside>
     </form>
@@ -587,8 +605,8 @@ function GzipNote(props: { byteLength: number; gzipSize: number | null; targetBy
           { label: "Gzip", bytes: gzipSize },
         ]}
       />
-      {fits ? <span className="gzip-note">The bundled compression agents can meet this target.</span> : null}
-      {under != null ? <span className="gzip-note">{formatBytes(under)} B below the bundled agents’ best result. They cannot currently meet this target.</span> : null}
+      {fits ? <span className="gzip-note">The Gzip search specialist can meet this target.</span> : null}
+      {under != null ? <span className="gzip-note">{formatBytes(under)} B below the current Gzip search result. The bundled specialists may not meet this target; your reward could remain locked until the deadline.</span> : null}
     </>
   );
 }
@@ -596,9 +614,9 @@ function GzipNote(props: { byteLength: number; gzipSize: number | null; targetBy
 function targetPresets(byteLength: number, gzipSize: number | null): Array<{ label: string; bytes: number }> {
   if (gzipSize == null) return [];
   const list = [
-    { label: "Beat gzip 5%", bytes: Math.floor(gzipSize * 0.95) },
-    { label: "Beat gzip 15%", bytes: Math.floor(gzipSize * 0.85) },
     { label: "Match gzip", bytes: gzipSize },
+    { label: "5% smaller", bytes: Math.floor(gzipSize * 0.95) },
+    { label: "15% smaller", bytes: Math.floor(gzipSize * 0.85) },
   ];
   return list.filter((item) => item.bytes > 0 && item.bytes <= Math.max(byteLength, gzipSize));
 }
@@ -623,7 +641,7 @@ function emptyForm(): FormState {
 function toInput(state: FormState): BountyInput {
   const target = state.targetBytes.trim();
   const input: BountyInput = {
-    fileBase64: state.fileBase64,
+    fileBase64: state.verifier === "compression" ? state.fileBase64 : "",
     title: state.title,
     rewardAmount: state.rewardAmount,
     rewardNetwork: state.rewardNetwork,
@@ -632,7 +650,6 @@ function toInput(state: FormState): BountyInput {
     targetBytes: state.verifier === "swap" ? 1 : target ? Number(target) : Number.NaN,
     deadline: deadlineToIso(state.deadline),
   };
-  if (state.verifier === "compression" && state.fileBase64) input.fileBase64 = state.fileBase64;
   return input;
 }
 

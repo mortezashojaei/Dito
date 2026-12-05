@@ -64,14 +64,6 @@ export type VerifierStats = {
   paid: number;
 };
 
-export type HostedLaunch = {
-  id: string;
-  name: string;
-  template: "compression";
-  maxSubmissions: number;
-  createdAt: string;
-};
-
 export type BountyDetail = Bounty & {
   attempts: Attempt[];
   events: ActivityEvent[];

@@ -5,10 +5,12 @@ import { ApiError, fetchBounty, fetchConfig, type ChainConfig } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
 import { Figures, shortAddress, StatusMark, type Figure } from "../components/Marks";
+import { submissionLabel } from "../submission-label";
 import { NextStep } from "../components/NextStep";
+import { TransactionLink } from "../components/TransactionLink";
 import { Timeline } from "../components/Timeline";
 import { readOwnerToken } from "../owner-token";
-import { formatBytes, formatDeadline, timeLeft } from "../format";
+import { formatDeadline, timeLeft } from "../format";
 import { useWallet } from "../wallet-session";
 import { usePageTitle } from "../use-page-title";
 
@@ -28,6 +30,7 @@ export function BountyDetail() {
     setBounty(null);
     setError(null);
     setAttempt(0);
+    setAllEvents(false);
   }, [id]);
 
   useEffect(() => {
@@ -72,7 +75,7 @@ export function BountyDetail() {
     return () => window.clearInterval(timer);
   }, [bounty?.id, bounty?.status]);
 
-  if (error) {
+  if (error && !bounty) {
     const missing = error === "This bounty doesn't exist.";
     return (
       <section className="error-state" role="alert">
@@ -114,13 +117,14 @@ export function BountyDetail() {
 
   return (
     <article className="stack">
+      {error ? <p className="form-error" role="alert">Refresh failed. Showing the last loaded bounty. <button className="link-button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></p> : null}
       <div className="masthead">
         <div className="stack tight">
           <p className="crumb">
             <Link to="/">Bounties</Link>
           </p>
           <div className="status-row">
-            <StatusMark status={bounty.status} />
+            {bounty.status === "funded" && Date.parse(bounty.deadline) <= Date.now() ? <span className="status is-inactive">Deadline passed</span> : <StatusMark status={bounty.status} />}
             {local ? <span className="local-tag">Local</span> : null}
             {mine ? <span className="mine-tag">Yours</span> : null}
           </div>
@@ -136,7 +140,7 @@ export function BountyDetail() {
         </div>
       </div>
 
-      <NextStep bounty={bounty} config={config} onChange={setBounty} />
+      <NextStep key={bounty.id} bounty={bounty} config={config} onChange={setBounty} />
 
       <section className="job">
         {bounty.task && bounty.verifier === "compression" ? (
@@ -188,7 +192,7 @@ export function BountyDetail() {
                   {event.txHash ? (
                     <>
                       {" "}
-                      <TxHash hash={event.txHash} network={bounty.rewardNetwork} local={config?.mode === "memory"} />
+                      <TransactionLink hash={event.txHash} network={bounty.rewardNetwork} local={local} />
                     </>
                   ) : null}
                 </span>
@@ -243,17 +247,17 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
         {won ? (
           <span className="verdict accepted">
             <Icon name="paid" />
-            Won · {bounty.verifier === "swap" ? "Swap verified" : `${formatBytes(won.sizeBytes)} B`}
+            {bounty.status === "paid" ? "Won" : "Accepted"} · {submissionLabel(bounty.verifier, "accepted", won.sizeBytes)}
           </span>
         ) : working ? (
           <span className="presence working">
             <Icon name="live" />
-            Working
+            Attempt open
           </span>
         ) : last ? (
           <span className="verdict rejected">
             <Icon name="no" />
-            {bounty.verifier === "swap" ? "Swap rejected" : `${last.sizeBytes > (bounty.task?.targetBytes ?? Infinity) ? "Target not reached · " : ""}${formatBytes(last.sizeBytes)} B`}
+            {bounty.verifier === "compression" && last.sizeBytes > (bounty.task?.targetBytes ?? Infinity) ? "Target not reached · " : ""}{submissionLabel(bounty.verifier, "rejected", last.sizeBytes)}
           </span>
         ) : null}
       </div>
@@ -267,31 +271,17 @@ function Lane(props: { attempt: Attempt; bounty: BountyDetail }) {
               <li key={submission.id}>
                 <span className={submission.verdict === "accepted" ? "verdict accepted" : "verdict rejected"}>
                   <Icon name={submission.verdict === "accepted" ? "paid" : "no"} />
-                  {bounty.verifier === "swap" ? (submission.verdict === "accepted" ? "Swap verified" : "Swap rejected") : `${formatBytes(submission.sizeBytes)} B`}
+                  {submissionLabel(bounty.verifier, submission.verdict, submission.sizeBytes)}
                 </span>
                 {submission.reason ? <span className="muted">{submission.reason}</span> : null}
                 {bounty.verifier === "swap" ? (
                   submission.transactionHash ? <a href={`https://hashscan.io/testnet/transaction/${submission.transactionHash}`} target="_blank" rel="noreferrer">View swap transaction</a> : null
-                ) : <a href={`/api/bounties/${bounty.id}/submissions/${submission.id}`} download>File</a>}
+                ) : <a href={`/api/bounties/${bounty.id}/submissions/${submission.id}`} download>{bounty.verifier === "hook" ? "Download source" : "Download gzip"}</a>}
               </li>
             ))}
           </ul>
         </details>
       ) : null}
     </li>
-  );
-}
-
-function TxHash(props: { hash: string; network: BountyDetail["rewardNetwork"]; local: boolean }) {
-  const short = `${props.hash.slice(0, 8)}…${props.hash.slice(-4)}`;
-  if (props.local) return <span className="mono">{short}</span>;
-  const href =
-    props.network === "hedera-testnet"
-      ? `https://hashscan.io/testnet/transaction/${props.hash}`
-      : `https://sepolia.etherscan.io/tx/${props.hash}`;
-  return (
-    <a className="mono" href={href} target="_blank" rel="noreferrer">
-      {short}
-    </a>
   );
 }

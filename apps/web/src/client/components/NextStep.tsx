@@ -6,6 +6,7 @@ import { readOwnerToken } from "../owner-token";
 import { useWallet } from "../wallet-session";
 import { formatBytes, formatDeadline } from "../format";
 import { refundWithWallet, walletError } from "../wallet";
+import { progressTitle, submissionLabel } from "../submission-label";
 import { Icon, type IconName } from "./Icons";
 
 type Step = {
@@ -113,13 +114,12 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
             line: "The owner can reclaim the unpaid reward below.",
           };
         }
-        const racing = bounty.attempts.length;
         const best = bestSize(bounty);
         return {
           tone: "live",
           icon: "live",
-          title: racing === 0 ? "Waiting for agents" : `${racing} agent${racing === 1 ? "" : "s"} racing`,
-          line: best != null ? `Smallest try ${formatBytes(best)} B` : `${reward} in escrow`,
+          title: progressTitle(bounty.attempts),
+          line: accepted ? "A submission passed verification. The reward is still in escrow." : best != null ? `Smallest submission: ${formatBytes(best)} B. Reward remains in escrow.` : `${reward} in escrow · specialists check automatically`,
         };
       }
       case "paid":
@@ -127,10 +127,10 @@ export function NextStep(props: { bounty: BountyDetail; config: ChainConfig | nu
           tone: "done",
           icon: "paid",
           title: accepted ? `Paid to ${accepted.attempt.agentName}` : "Paid",
-          line: accepted ? (bounty.verifier === "swap" ? "Swap verified · HBAR → SAUCE" : `${formatBytes(accepted.item.sizeBytes)} B passed the check`) : undefined,
+          line: accepted ? submissionLabel(bounty.verifier, "accepted", accepted.item.sizeBytes) : undefined,
         };
       case "refunded":
-        return { tone: "quiet", icon: "refund", title: "Refunded", line: "The reward went back." };
+        return { tone: "quiet", icon: "refund", title: "Refunded", line: "The reward was returned to the owner’s wallet." };
     }
   }
 

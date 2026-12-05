@@ -39,12 +39,6 @@ export async function payAndPublish(sessionId: string, token: string, txHash?: s
   return body.bounty;
 }
 
-export async function fetchBountyFile(id: string): Promise<Uint8Array> {
-  const response = await fetch(`/api/bounties/${id}/file`);
-  if (!response.ok) throw new ApiError("Couldn't load the file.", response.status);
-  return new Uint8Array(await response.arrayBuffer());
-}
-
 export type ChainConfig = {
   mode: "memory" | "sepolia" | "hedera";
   ready: boolean;
@@ -72,13 +66,6 @@ export type VerifierProfile = {
 
 export async function fetchConfig(): Promise<ChainConfig> {
   return requestJson("/api/config");
-}
-
-export async function fetchVerifier(): Promise<VerifierProfile> {
-  const verifiers = await fetchVerifiers();
-  const first = verifiers[0];
-  if (!first) throw new ApiError("Couldn't load.", 500);
-  return first;
 }
 
 export async function fetchVerifiers(): Promise<VerifierProfile[]> {

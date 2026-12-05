@@ -9,7 +9,6 @@ export type {
   AgentWork,
   Attempt,
   BountyDetail,
-  HostedLaunch,
   Submission,
   SubmissionVerdict,
   VerifierCheck,

@@ -7,7 +7,6 @@ import {
   type AgentProfile,
   type Attempt,
   type BountyVerifier,
-  type HostedLaunch,
   type RewardNetwork,
   type VerifierCheck,
   type VerifierStats,
