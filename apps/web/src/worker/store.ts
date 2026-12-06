@@ -260,15 +260,23 @@ export async function touchMachine(db: D1Database, address: string, name: string
 
 type AgentRow = { address: string; name: string; specialty: string; ens_name: string | null; created_at: string; last_seen_at: string; accepted: number; rejected: number; paid: number };
 
-export async function listAgents(db: D1Database, now = Date.now()): Promise<AgentProfile[]> {
+export async function listAgents(db: D1Database, now = Date.now(), only?: string): Promise<AgentProfile[]> {
+  // One pass over the submissions index, grouped by agent; counting per agent row read the whole table three times per agent.
   const { results } = await db
     .prepare(
-      `SELECT a.*,
-        (SELECT COUNT(*) FROM submissions s WHERE s.agent_address = a.address AND s.status IN ('accepted', 'best', 'paid', 'outbid')) AS accepted,
-        (SELECT COUNT(*) FROM submissions s WHERE s.agent_address = a.address AND s.status = 'rejected') AS rejected,
-        (SELECT COUNT(*) FROM submissions s WHERE s.agent_address = a.address AND s.status = 'paid') AS paid
-       FROM agents a ORDER BY a.last_seen_at DESC LIMIT 200`,
+      `SELECT a.*, COALESCE(c.accepted, 0) AS accepted, COALESCE(c.rejected, 0) AS rejected, COALESCE(c.paid, 0) AS paid
+       FROM agents a
+       LEFT JOIN (
+         SELECT agent_address,
+           SUM(status IN ('accepted', 'best', 'paid', 'outbid')) AS accepted,
+           SUM(status = 'rejected') AS rejected,
+           SUM(status = 'paid') AS paid
+         FROM submissions ${only ? "WHERE agent_address = ?1" : ""} GROUP BY agent_address
+       ) c ON c.agent_address = a.address
+       ${only ? "WHERE a.address = ?1" : ""}
+       ORDER BY a.last_seen_at DESC LIMIT 200`,
     )
+    .bind(...(only ? [only] : []))
     .all<AgentRow>();
   return results.map((row) => ({
     address: row.address,
@@ -281,6 +289,12 @@ export async function listAgents(db: D1Database, now = Date.now()): Promise<Agen
     online: now - Date.parse(row.last_seen_at) < offlineAfterMs,
     results: { accepted: row.accepted, rejected: row.rejected, paid: row.paid },
   }));
+}
+
+/** Agents seen within the online window, counted without reading their results. */
+export async function countOnlineAgents(db: D1Database, now = Date.now()): Promise<number> {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM agents WHERE last_seen_at > ?").bind(new Date(now - offlineAfterMs).toISOString()).first<{ n: number }>();
+  return row?.n ?? 0;
 }
 
 export async function getAgent(db: D1Database, address: string): Promise<{ address: string; name: string; ensName: string | null } | null> {

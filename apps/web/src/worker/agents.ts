@@ -82,7 +82,7 @@ async function register(c: AppContext): Promise<Response> {
     if (!resolved || resolved.toLowerCase() !== address.toLowerCase()) return c.json({ error: "That name does not resolve to this agent." }, 400);
   }
   await saveAgent(c.env.DB, { address, name: parsed.data.name, specialty: parsed.data.specialty, ensName });
-  return c.json({ agent: (await listAgents(c.env.DB)).find((agent) => agent.address === address) ?? null });
+  return c.json({ agent: (await listAgents(c.env.DB, Date.now(), address))[0] ?? null });
 }
 
 /** The ERC-8004 registration file each fleet agent's registry entry points to. Built from ENS on every request. */
