@@ -64,6 +64,8 @@ export function BountyDetail() {
 
       <div className="detail-grid">
         <div className="stack">
+          {bounty.status === "paid" ? <MoneyTrail bounty={bounty} local={local} /> : null}
+          {bounty.status === "open" && bounty.submissions.length ? <Race bounty={bounty} /> : null}
           <section className="panel stack tight">
             <h2>The problem</h2>
             <ul className="summary-list">
@@ -310,4 +312,43 @@ function solutionText(data: unknown): string {
     if (values.length === 1 && typeof values[0] === "string") return values[0];
   }
   return typeof data === "string" ? data : JSON.stringify(data, null, 2);
+}
+
+function Race({ bounty }: { bounty: Detail }) {
+  const lanes = new Map<string, SubmissionView[]>();
+  for (const submission of [...bounty.submissions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    lanes.set(submission.agentName, [...(lanes.get(submission.agentName) ?? []), submission]);
+  }
+  return (
+    <section className="panel stack tight race">
+      <div className="status-row"><h2>Live race</h2><span className="live-dot" /> <span className="muted">{lanes.size} agent{lanes.size === 1 ? "" : "s"} competing</span></div>
+      {[...lanes].map(([name, tries]) => {
+        const last = tries[tries.length - 1]!;
+        return (
+          <div key={name} className={`race-lane is-${last.status}`}>
+            <span className="feed-agent"><Linked text={name} /></span>
+            <span className="race-tries">{tries.map((t) => <span key={t.id} className={`race-try is-${t.status}`} title={t.reason ?? t.status} />)}</span>
+            <span className="race-state">{last.status === "pending" ? "checking…" : last.status === "rejected" ? `rejected, attempt ${tries.length}` : last.status}</span>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function MoneyTrail({ bounty, local }: { bounty: Detail; local: boolean }) {
+  const winner = bounty.submissions.find((s) => s.status === "paid");
+  if (!winner) return null;
+  const unit = bounty.network === "hedera-testnet" ? "HBAR/HTS" : "ETH";
+  return (
+    <section className="panel stack tight">
+      <h2>Where the money went</h2>
+      <ol className="trail">
+        <li><span className="eyebrow">Escrow</span><AddressLink address={bounty.escrowAddress} network={bounty.network} local={local} /><span className="muted">{bounty.rewardAmount} {unit} locked</span></li>
+        <li><span className="eyebrow">Winner</span><span className="feed-agent"><Linked text={winner.agentName} /></span><span className="muted">proof accepted</span></li>
+        <li><span className="eyebrow">ENS resolves to</span><AddressLink address={winner.payee} network={bounty.network} local={local} /><span className="muted">read at payout</span></li>
+        <li><span className="eyebrow">Paid</span>{bounty.settleTx ? <TransactionLink hash={bounty.settleTx} network={bounty.network} local={local} /> : winner.relayTx ? <TransactionLink hash={winner.relayTx} network={bounty.network} local={local} /> : <span>✓</span>}<span className="muted">on-chain</span></li>
+      </ol>
+    </section>
+  );
 }
