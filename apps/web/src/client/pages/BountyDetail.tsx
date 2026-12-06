@@ -100,7 +100,7 @@ export function BountyDetail() {
             <h2>Activity</h2>
             <ol className="feed">
               {[...bounty.events].reverse().map((event) => {
-                const { text, reason, tone } = readEvent(event.kind, event.summary);
+                const { text, reason, tone } = readEvent(event.kind, beatenText(event.summary, bounty));
                 return (
                   <li key={event.id} className={`feed-item is-${event.kind} tone-${tone}`}>
                     <span className="feed-dot" />
@@ -347,4 +347,11 @@ function MoneyTrail({ bounty, local }: { bounty: Detail; local: boolean }) {
       </ol>
     </section>
   );
+}
+
+/** A verdict that passed but lost to the best score reads as beaten, matching the leaderboard. */
+function beatenText(summary: string, bounty: Detail): string {
+  const match = /^(.*) accepted (\S+)'s work \(score (\d+)\)\.$/.exec(summary);
+  if (!match || bounty.mode !== "best" || bounty.bestScore == null || match[3] === bounty.bestScore) return summary;
+  return `${match[1]} checked ${match[2]}'s work: valid, but beaten (${match[3]} vs ${bounty.bestScore}).`;
 }
