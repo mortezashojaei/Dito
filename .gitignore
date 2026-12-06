@@ -17,3 +17,6 @@ apps/machine/.machine-key
 
 # Requester wallet keys for scripts/post-bounties.mjs
 .requester.env
+
+# Demo video footage and files
+demo/
