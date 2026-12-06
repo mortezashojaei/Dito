@@ -2,7 +2,7 @@ import type { BountyDetail as Detail, ConfigView, MachineView, SubmissionView } 
 import { families, trustLevels, type FileRef } from "@dito/verifiers";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { fetchBounty, fetchMachine, fetchConfig, fetchVerifiers, finalizeBounty, refundBounty, syncBounty } from "../api";
+import { fetchAgents, fetchBounty, fetchMachine, fetchConfig, fetchVerifiers, finalizeBounty, refundBounty, syncBounty } from "../api";
 import { Icon } from "../components/Icons";
 import { FamilyIcon, StatusMark, SubmissionMark, TrustBadge, shortAddress } from "../components/Marks";
 import { AddressLink, TransactionLink } from "../components/TransactionLink";
@@ -315,9 +315,14 @@ function solutionText(data: unknown): string {
 }
 
 function Race({ bounty }: { bounty: Detail }) {
+  const [ensOf, setEnsOf] = useState<Record<string, string>>({});
+  useEffect(() => {
+    fetchAgents().then((data) => setEnsOf(Object.fromEntries(data.agents.filter((a) => a.ens).map((a) => [a.address.toLowerCase(), a.ens!.name])))).catch(() => {});
+  }, []);
   const lanes = new Map<string, SubmissionView[]>();
   for (const submission of [...bounty.submissions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-    lanes.set(submission.agentName, [...(lanes.get(submission.agentName) ?? []), submission]);
+    const name = ensOf[submission.agentAddress.toLowerCase()] ?? submission.agentName;
+    lanes.set(name, [...(lanes.get(name) ?? []), submission]);
   }
   return (
     <section className="panel stack tight race">

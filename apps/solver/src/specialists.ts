@@ -152,6 +152,34 @@ export const specialists: Specialist[] = [
     },
   },
   {
+    id: "rival",
+    ens: { label: "rival", verifiers: ["compression", "lean"], paidOn: ["sepolia", "hedera-testnet"] },
+    key: "RIVAL_KEY",
+    name: "Quick generalist",
+    specialty: "Compression and Lean · answers fast with cheap strategies, so it races the specialists",
+    takes: (bounty) => bounty.verifierId === "compression" || bounty.verifierId === "lean",
+    async solve(bounty, context) {
+      if (bounty.verifierId === "compression") {
+        if (context.mine.length) return null;
+        const params = parsed(compression.parseParams(bounty.params));
+        if (!params?.formats.includes("gzip")) return null;
+        const files = await Promise.all(params.files.map((file) => context.client.bytes(`/api/blobs/${file.sha256}`)));
+        const parts = files.map((bytes) => new Uint8Array(gzipSync(bytes, { level: 6 })));
+        const size = parts.reduce((sum, part) => sum + part.byteLength, 0);
+        if (params.maxBytes != null && size > params.maxBytes) return null;
+        return { data: { format: "gzip", parts: parts.map(encodeBase64) }, score: BigInt(size) };
+      }
+      if (context.mine.some((item) => item.status === "pending" || item.status === "accepted" || item.status === "paid")) return null;
+      const tried = new Set(context.mine.map((item) => item.submissionHash));
+      for (const proof of [...leanTactics].reverse()) {
+        if (!lean.parseSubmission({ proof }).ok) continue;
+        if (tried.has(submissionHashOf(bounty.key, context.account.address, { proof }))) continue;
+        return { data: { proof } };
+      }
+      return null;
+    },
+  },
+  {
     id: "prover",
     ens: { label: "prover", verifiers: ["lean"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "PROVER_KEY",
