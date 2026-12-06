@@ -2,6 +2,7 @@
 //
 //   ENS_OWNER_PRIVATE_KEY=0x… pnpm --filter @dito/solver ens:fleet            register or update everything
 //   ENS_OWNER_PRIVATE_KEY=0x… pnpm --filter @dito/solver ens:fleet --prune hook   remove one agent from the fleet
+//   ENS_OWNER_PRIVATE_KEY=0x… pnpm --filter @dito/solver ens:fleet --avatars       only set every name's avatar, in one transaction
 //
 // The owner key pays Sepolia gas and owns the parent name. Agent keys never leave this machine: only their addresses are read.
 // Optional: ENS_PARENT_LABEL (default "dito"), APP_URL, SEPOLIA_RPC_URL, SOLVER_KEYS_FILE.
@@ -42,6 +43,10 @@ const parent = `${parentLabel}.eth`;
 const keysFile = process.env.SOLVER_KEYS_FILE || new URL("../.specialist-keys.json", import.meta.url).pathname;
 const pruneIndex = process.argv.indexOf("--prune");
 const prune = pruneIndex === -1 ? null : process.argv[pruneIndex + 1];
+const avatarsOnly = process.argv.includes("--avatars");
+/** Each agent's picture is served by the app itself, from apps/web/public/avatars. */
+const avatarOf = (label: string) => `${app}/avatars/${label}.svg`;
+const parentAvatar = `${app}/apple-touch-icon.png`;
 
 const read = createPublicClient({ chain: sepolia, transport: http(rpc) });
 const wallet = createWalletClient({ account: owner, chain: sepolia, transport: http(rpc) });
@@ -109,6 +114,13 @@ async function main() {
   const { resolver, registry } = await ensureParent();
   const fleet = new Set((await text(resolver, parent, recordKeys.fleet)).split(",").map((item) => item.trim()).filter(Boolean));
 
+  if (avatarsOnly) {
+    const calls = [...fleet].map((label) => resolverCall("setText", [namehash(`${label}.${parent}`), "avatar", avatarOf(label)]));
+    calls.push(resolverCall("setText", [namehash(parent), "avatar", parentAvatar]));
+    await send(`avatars for ${fleet.size} agents and ${parent}`, resolver, ensAbi.resolver, "multicall", [calls]);
+    return;
+  }
+
   if (prune) {
     const tokenId = await read.readContract({ address: registry, abi: ensAbi.registry, functionName: "findTokenId", args: [prune] });
     const subOwner = await read.readContract({ address: registry, abi: ensAbi.registry, functionName: "findOwner", args: [prune] });
@@ -148,6 +160,7 @@ async function main() {
         encodeFunctionData({ abi: ensAbi.setAddrCoin, functionName: "setAddr", args: [node, hederaCoinType, agent] }),
         resolverCall("setText", [node, recordKeys.context, context]),
         resolverCall("setText", [node, recordKeys.web, `${app}/agents/${name}`]),
+        resolverCall("setText", [node, "avatar", avatarOf(label)]),
         resolverCall("setText", [node, recordKeys.verifiers, specialist.ens.verifiers.join(",")]),
         resolverCall("setData", [node, recordKeys.paymentPreference, encodePaymentPreference(specialist.ens.paidOn.map((network) => ({ chainId: chainIds[network], token: null })))]),
         // Enhanced Access Control: the agent may edit this one record of this one name, and nothing else.
@@ -186,6 +199,7 @@ async function main() {
     resolverCall("setAddr", [parentNode, owner.address]),
     resolverCall("setText", [parentNode, recordKeys.context, parentContext]),
     resolverCall("setText", [parentNode, recordKeys.web, `${app}/agents`]),
+    resolverCall("setText", [parentNode, "avatar", parentAvatar]),
     resolverCall("setText", [parentNode, recordKeys.fleet, [...fleet].sort().join(",")]),
   ]]);
   console.log(`Done. ${fleet.size} agents under ${parent}: ${[...fleet].sort().join(", ")}`);
