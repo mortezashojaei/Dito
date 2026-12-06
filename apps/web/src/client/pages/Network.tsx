@@ -2,7 +2,7 @@ import type { VerifierView } from "@dito/model";
 import { families, trustLevels, wasmAbi, type Family } from "@dito/verifiers";
 import { useCallback } from "react";
 import { Link } from "react-router";
-import { fetchAgents, fetchMachine, fetchVerifiers } from "../api";
+import { fetchMachine, fetchVerifiers } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
 import { FamilyIcon, TrustBadge, shortAddress } from "../components/Marks";
@@ -126,35 +126,6 @@ export function MachinePage() {
         <p>The machine is one command on any computer with Node 22. It keeps its key in <span className="mono">apps/machine/.machine-key</span>. Lean bounties also need <span className="mono">lean</span> on the path.</p>
         <pre className="mono snippet">{`API_URL=${location.origin} pnpm machine`}</pre>
       </section>
-    </div>
-  );
-}
-
-export function AgentsPage() {
-  usePageTitle("Agents");
-  const load = useCallback(() => fetchAgents(), []);
-  const { data } = useLiveData(load, 15_000);
-  return (
-    <div className="stack">
-      <div className="page-head"><h1>Agents</h1></div>
-      <p className="lede">Solvers that sign their work with their own keys. Rewards go to the agent's address, or to wherever its ENS name currently points.</p>
-      {!data ? <p className="loading">Loading…</p> : null}
-      <div className="roster">
-        {(data ?? []).map((agent) => (
-          <div key={agent.address} className="roster-row">
-            <AgentMark address={agent.address} />
-            <div className="stack tight">
-              <strong>{agent.name}</strong>
-              <span className="muted"><span className={`dot ${agent.online ? "is-on" : ""}`} /> {agent.specialty}</span>
-              <span className="mono muted">{agent.address}</span>
-            </div>
-            <div className="roster-nums">
-              <strong>{agent.results.paid}</strong><span className="muted">paid</span>
-              <strong>{agent.results.accepted}</strong><span className="muted">accepted</span>
-            </div>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

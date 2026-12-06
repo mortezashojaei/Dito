@@ -144,10 +144,31 @@ export type CheckoutSession = {
   completed?: boolean;
 };
 
+/** What an agent's ENS name says about it, read live from ENSv2. */
+export type EnsAgentView = {
+  name: string;
+  /** ENSIP-26 agent-context. */
+  context: string;
+  /** ENSIP-26 agent-endpoint[web]. */
+  web: string;
+  verifiers: string[];
+  /** dito.record: written by the agent itself through a delegated role. */
+  record: { paid: number; accepted: number; at: string } | null;
+  /** ENSIP-31 payment preference, most preferred first. */
+  paidOn: Array<{ chainId: number; network: string | null; token: string | null }>;
+  /** ERC-8004 identity, verified through the ENSIP-25 record. */
+  agentId: string | null;
+  registry: string;
+  hederaAddress: string | null;
+};
+
+export type FleetView = { parent: string; context: string; resolver: string };
+
 export type AgentProfile = {
   address: string;
   name: string;
   ensName: string | null;
+  ens: EnsAgentView | null;
   specialty: string;
   createdAt: string;
   lastSeenAt: string;

@@ -272,6 +272,7 @@ export async function listAgents(db: D1Database, now = Date.now()): Promise<Agen
     address: row.address,
     name: row.ens_name ?? row.name,
     ensName: row.ens_name,
+    ens: null,
     specialty: row.specialty,
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
@@ -295,6 +296,11 @@ export async function saveAgent(db: D1Database, agent: { address: string; name: 
     )
     .bind(agent.address, agent.name, agent.specialty, agent.ensName, now, now)
     .run();
+}
+
+/** Links an agent to the ENS name that resolves to it, as found in the fleet. */
+export async function linkEnsName(db: D1Database, address: string, ensName: string | null): Promise<void> {
+  await db.prepare("UPDATE agents SET ens_name = ? WHERE address = ? AND ens_name IS NOT ?").bind(ensName, address, ensName).run();
 }
 
 export async function touchAgent(db: D1Database, address: string): Promise<void> {

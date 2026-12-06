@@ -24,6 +24,8 @@
     "HEDERA_RPC_URL": "https://testnet.hashio.io/api",
     "HEDERA_ESCROW_ADDRESS": "0x7528fA48b803e838e2975C80811CAE373fAf9B2c",
     // The Dito verification machine. Its private key stays on the machine (apps/machine/.machine-key).
-    "MACHINE_ADDRESS": "0xd3a2b9911e68319a01c1587fBFdE0f05bE8FfC10"
+    "MACHINE_ADDRESS": "0xd3a2b9911e68319a01c1587fBFdE0f05bE8FfC10",
+    // The agent fleet: subnames of this ENSv2 name on Sepolia. Set up with pnpm --filter @dito/solver ens:fleet.
+    "ENS_PARENT": "dito.eth"
   }
 }

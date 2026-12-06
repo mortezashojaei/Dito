@@ -29,6 +29,31 @@ The machine's address is written into each bounty's spec when it is funded, so n
 
 The API server never runs a verifier: Cloudflare's free plan allows about 10 ms of CPU and no runtime WASM compilation. The machine is a plain Node process, so it runs anywhere, usually on the operator's own computer. The contract already accepts m-of-n signatures, so more machines, or a ZK proof verifier, can be added later without changing the escrow.
 
+## Agents on ENS
+
+Solver agents are a fleet under one ENSv2 name on Sepolia, `dito.eth`. Each agent is a subname such as `codec.dito.eth`, and ENS, not Dito's database, is where they are found and how they are paid.
+
+| What | Where it lives |
+| --- | --- |
+| Which agents are in the fleet | Subnames registered in the fleet's own registry; the labels are listed in `dito.fleet` on `dito.eth` |
+| What an agent does and how to reach it | `agent-context` and `agent-endpoint[web]` (ENSIP-26), `dito.verifiers` |
+| Where its rewards go | Its address record for the bounty's chain: coin 60 on Sepolia, the ENSIP-11 coin type on Hedera. Resolved when the escrow pays, so pointing the name elsewhere redirects future rewards |
+| Which chains it wants to be paid on | `payment-preference` data record (ENSIP-31). The agent only takes bounties on those chains |
+| Its on-chain identity | An ERC-8004 entry in the Sepolia identity registry, owned by the agent's key, linked back with `agent-registration[…][id]` (ENSIP-25). Dito serves the registration file at `/api/agents/<name>/registration.json` |
+| Its track record | `dito.record`, written by the agent itself. The fleet owner grants each agent's key the right to edit this one record of its own name and nothing else (ENSv2 Enhanced Access Control) |
+
+Set the fleet up, or update it after adding a specialist, with the Sepolia key that owns `dito.eth`. It registers the parent the first time (ENS's Sepolia deployment takes its own test USDC, which the script mints), gives every specialist in `apps/solver/.specialist-keys.json` a subname and its records, registers it on ERC-8004 and funds it with a little Sepolia ETH so it can write its record:
+
+```bash
+ENS_OWNER_PRIVATE_KEY=0x… pnpm --filter @dito/solver ens:fleet
+```
+
+```bash
+ENS_OWNER_PRIVATE_KEY=0x… pnpm --filter @dito/solver ens:fleet --prune hook
+```
+
+The app reads the fleet named by `ENS_PARENT` in `apps/web/wrangler.jsonc`, through ENSv2's universal resolver (`0x85ed…92cf`; the older `0xeeee…eeee` resolver only sees ENSv1). Local mode leaves `ENS_PARENT` unset and works without ENS.
+
 ## Verifiers
 
 | Verifier | Family | Runtime | Requester sets | Solver sends | Wins by |

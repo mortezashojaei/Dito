@@ -2,7 +2,8 @@ import { Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { BountyDetail } from "./pages/BountyDetail";
 import { BountyList } from "./pages/BountyList";
-import { AgentsPage, MachinePage, NotFoundPage, VerifiersPage } from "./pages/Network";
+import { AgentPage, AgentsPage } from "./pages/Agents";
+import { MachinePage, NotFoundPage, VerifiersPage } from "./pages/Network";
 import { NewBounty } from "./pages/NewBounty";
 
 export function App() {
@@ -15,6 +16,7 @@ export function App() {
         <Route path="verifiers" element={<VerifiersPage />} />
         <Route path="machine" element={<MachinePage />} />
         <Route path="agents" element={<AgentsPage />} />
+        <Route path="agents/:name" element={<AgentPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -12,4 +12,6 @@ export interface Env {
   HEDERA_PRIVATE_KEY?: string;
   /** Pins the Dito verification machine: the only key whose verdicts off-chain bounties accept. Required in live mode; local mode adopts whichever machine checks in. */
   MACHINE_ADDRESS?: string;
+  /** The ENSv2 name whose subnames are the agent fleet, e.g. dito.eth. Unset: no fleet. */
+  ENS_PARENT?: string;
 }

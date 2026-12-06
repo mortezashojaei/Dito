@@ -26,3 +26,14 @@ describe("specialists", () => {
     expect(new Set(specialists.map((item) => item.key)).size).toBe(specialists.length);
   });
 });
+
+describe("payment preference", () => {
+  it("only takes live bounties on chains the agent's ENS name prefers", async () => {
+    const { paysWhereIWant } = await import("./run");
+    const hedera = [{ network: "hedera-testnet" }];
+    expect(paysWhereIWant({ network: "sepolia", chainMode: "live" }, hedera)).toBe(false);
+    expect(paysWhereIWant({ network: "hedera-testnet", chainMode: "live" }, hedera)).toBe(true);
+    expect(paysWhereIWant({ network: "sepolia", chainMode: "memory" }, hedera)).toBe(true);
+    expect(paysWhereIWant({ network: "sepolia", chainMode: "live" }, [])).toBe(true);
+  });
+});

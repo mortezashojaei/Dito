@@ -1,4 +1,4 @@
-import { contracts, deploymentFor, memoryDeployment } from "@dito/chain";
+import { contracts, deploymentFor, memoryDeployment, type Network } from "@dito/chain";
 import type { DitoClient } from "@dito/client";
 import type { BountyDetail } from "@dito/model";
 import { coloring, compression, encodeBase64, evmChallenge, factor, lean, outcome, sat, sauceToken, submissionHashOf, tour } from "@dito/verifiers";
@@ -18,6 +18,8 @@ export type Specialist = {
   key: string;
   name: string;
   specialty: string;
+  /** Its ENS subname under the fleet parent, the verifiers it advertises, and where it prefers to be paid (ENSIP-31). */
+  ens: { label: string; verifiers: string[]; paidOn: Network[] };
   /** Which bounties this specialist takes. */
   takes(bounty: BountyDetail): boolean;
   solve(bounty: BountyDetail, context: Context): Promise<Solution>;
@@ -36,6 +38,7 @@ const hookSelector = encodeFunctionData({
 export const specialists: Specialist[] = [
   {
     id: "router",
+    ens: { label: "router", verifiers: ["tour"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "ROUTER_KEY",
     name: "Route optimiser",
     specialty: "Find & prove · nearest neighbour plus 2-opt",
@@ -50,6 +53,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "sat",
+    ens: { label: "sat", verifiers: ["sat"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "SAT_KEY",
     name: "WalkSAT",
     specialty: "Find & prove · stochastic local search for SAT and Max-SAT",
@@ -64,6 +68,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "colorer",
+    ens: { label: "colorer", verifiers: ["coloring"], paidOn: ["hedera-testnet", "sepolia"] },
     key: "COLORING_KEY",
     name: "DSatur",
     specialty: "Find & prove · saturation-ordered greedy colouring",
@@ -78,6 +83,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "factorer",
+    ens: { label: "factorer", verifiers: ["factor"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "FACTOR_KEY",
     name: "Pollard rho",
     specialty: "Find & prove · integer factoring",
@@ -90,6 +96,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "breaker",
+    ens: { label: "breaker", verifiers: ["break"], paidOn: ["sepolia"] },
     key: "BREAKER_KEY",
     name: "Invariant fuzzer",
     specialty: "Find & prove · call sequences checked against the chain before sending",
@@ -105,6 +112,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "compressor",
+    ens: { label: "codec", verifiers: ["compression"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "COMPRESSION_KEY",
     name: "Codec search",
     specialty: "Reproduce bytes · tries brotli, gzip and raw deflate at maximum effort",
@@ -131,6 +139,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "hook",
+    ens: { label: "hook", verifiers: ["evm"], paidOn: ["sepolia"] },
     key: "HOOK_KEY",
     name: "Packed hook",
     specialty: "Code challenge · one-slot v4 fee hook, checked in a local EVM first",
@@ -144,6 +153,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "prover",
+    ens: { label: "prover", verifiers: ["lean"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "PROVER_KEY",
     name: "Tactic sweep",
     specialty: "Find & prove · tries standard Lean tactics one at a time",
@@ -161,6 +171,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "courier",
+    ens: { label: "courier", verifiers: ["outcome"], paidOn: ["hedera-testnet"] },
     key: "COURIER_KEY",
     name: "SAUCE courier",
     specialty: "On-chain outcome · buys SAUCE on SaucerSwap and delivers it to the requester",
@@ -174,6 +185,7 @@ export const specialists: Specialist[] = [
   },
   {
     id: "queens",
+    ens: { label: "queens", verifiers: ["custom"], paidOn: ["hedera-testnet", "sepolia"] },
     key: "QUEENS_KEY",
     name: "Queens backtracker",
     specialty: "Community verifier · N-Queens",

@@ -1,8 +1,9 @@
 import { DitoClient } from "@dito/client";
-import type { BountyDetail } from "@dito/model";
-import type { Hex } from "viem";
+import { ensAbi, recordKeys } from "@dito/chain/ens";
+import type { AgentProfile, BountyDetail, FleetView } from "@dito/model";
+import { getAddress, isAddress, namehash, type Hex, type PrivateKeyAccount } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { submitOnchain } from "./chain";
+import { clients, submitOnchain } from "./chain";
 import { specialists, type Specialist } from "./specialists";
 
 export type SolverEnv = Record<string, string | undefined> & { API_URL?: string; SOLVER_ONLY?: string };
@@ -17,12 +18,47 @@ export function worthSending(bounty: BountyDetail, mine: BountyDetail["submissio
   return bounty.bestScore == null || score < BigInt(bounty.bestScore);
 }
 
+type Self = { profile: AgentProfile; fleet: FleetView | null };
+
+/** How this agent appears to everyone else: the app's view, which reads the agent's ENS name live. */
+async function whoAmI(client: DitoClient): Promise<Self | null> {
+  const { agents, fleet } = await client.request<{ agents: AgentProfile[]; fleet: FleetView | null }>("/api/agents");
+  const profile = agents.find((agent) => agent.address.toLowerCase() === client.account.address.toLowerCase());
+  return profile ? { profile, fleet } : null;
+}
+
+/** The agent's ENSIP-31 preference decides which chains it works on. No preference: any chain. */
+export function paysWhereIWant(bounty: Pick<BountyDetail, "network" | "chainMode">, paidOn: Array<{ network: string | null }> | undefined): boolean {
+  if (bounty.chainMode !== "live" || !paidOn?.length) return true;
+  return paidOn.some((entry) => entry.network === bounty.network);
+}
+
+/**
+ * Writes the agent's own track record to its ENS name. The fleet owner delegated exactly this one text record
+ * to the agent's key, so no one else's key is involved. Only when the numbers changed, since it costs gas.
+ */
+async function publishRecord(self: Self, account: PrivateKeyAccount): Promise<string | null> {
+  const { profile, fleet } = self;
+  if (!profile.ens || !fleet?.resolver || !isAddress(fleet.resolver)) return null;
+  const current = profile.ens.record;
+  if (current && current.paid === profile.results.paid && current.accepted === profile.results.accepted) return null;
+  if (!current && profile.results.paid === 0 && profile.results.accepted === 0) return null;
+  const { read, write } = clients(account, "sepolia");
+  if ((await read.getBalance({ address: account.address })) === 0n) return `cannot update ${recordKeys.record}: no Sepolia ETH for gas`;
+  const value = JSON.stringify({ paid: profile.results.paid, accepted: profile.results.accepted, at: new Date().toISOString() });
+  const hash = await write.writeContract({ address: getAddress(fleet.resolver), abi: ensAbi.resolver, functionName: "setText", args: [namehash(profile.ens.name), recordKeys.record, value] });
+  const receipt = await read.waitForTransactionReceipt({ hash });
+  return receipt.status === "success" ? `wrote its record to ${profile.ens.name} (${hash})` : `record update reverted (${hash})`;
+}
+
 async function runOne(specialist: Specialist, client: DitoClient): Promise<string[]> {
   await client.registerAgent({ name: specialist.name, specialty: specialist.specialty });
+  const self = await whoAmI(client).catch(() => null);
   const notes: string[] = [];
   for (const summary of await client.openBounties()) {
     const bounty = await client.bounty(summary.id);
     if (!specialist.takes(bounty)) continue;
+    if (!paysWhereIWant(bounty, self?.profile.ens?.paidOn)) continue;
     const mine = bounty.submissions.filter((item) => item.agentAddress.toLowerCase() === client.account.address.toLowerCase());
     try {
       if (!worthSending(bounty, mine, undefined) && bounty.mode === "first") continue;
@@ -39,6 +75,11 @@ async function runOne(specialist: Specialist, client: DitoClient): Promise<strin
     } catch (error) {
       notes.push(`${bounty.title}: ${error instanceof Error ? error.message : "failed"}`);
     }
+  }
+  if (self) {
+    const fresh = await whoAmI(client).catch(() => null);
+    const note = fresh ? await publishRecord(fresh, client.account as PrivateKeyAccount).catch((error) => `record update failed: ${error instanceof Error ? error.message : error}`) : null;
+    if (note) notes.push(note);
   }
   return notes;
 }

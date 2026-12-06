@@ -68,7 +68,7 @@ export const networkInfo: Record<Network, { name: string; unit: string; chain: t
 };
 
 /** ENSIP-11 coin type for the Hedera testnet EVM chain. */
-export const hederaEnsCoinType = 0x80000000 | 296;
+export const hederaEnsCoinType = 0x80000000 + 296;
 
 export const checkerNames = ["factor", "tour", "sat", "coloring", "break"] as const;
 export type CheckerName = (typeof checkerNames)[number];
