@@ -307,10 +307,11 @@ export async function closeLocally(env: Env, bounty: BountyRow, action: "finaliz
 }
 
 /** Runs every minute: confirms relays, follows the escrow, and finalizes closed best-score bounties. */
-export async function runScheduled(env: Env): Promise<void> {
-  // Keeps the agents page instant: the ENS fleet is read here, once a minute, rather than while someone waits.
-  await refreshAgentFleet(env);
-
+/**
+ * One run a minute. The Workers Free plan allows 50 outside requests per run, so the work is budgeted:
+ * money first (relays and payouts), then a few open bounties, and the ENS fleet only every fifth minute.
+ */
+export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   // Signed proofs whose first relay failed (no relayer yet, RPC hiccup, gas): try again every run.
   const { results: unsent } = await env.DB.prepare("SELECT * FROM submissions WHERE status = 'accepted' AND relay_tx IS NULL AND score IS NOT NULL LIMIT 10").all<SubmissionRow>();
   for (const submission of unsent) {
@@ -328,7 +329,9 @@ export async function runScheduled(env: Env): Promise<void> {
     }
   }
 
-  const { results: relays } = await env.DB.prepare("SELECT * FROM submissions WHERE status = 'accepted' AND relay_tx IS NOT NULL LIMIT 20").all<SubmissionRow>();
+  const { results: relays } = await env.DB.prepare(`SELECT s.* FROM submissions s JOIN bounties b ON b.id = s.bounty_id
+     WHERE s.status = 'accepted' AND s.relay_tx IS NOT NULL AND b.status = 'open' AND b.chain_mode != 'memory'
+     ORDER BY s.created_at DESC LIMIT 8`).all<SubmissionRow>();
   for (const submission of relays) {
     try {
       const bounty = await getBountyRow(env.DB, submission.bounty_id);
@@ -346,7 +349,7 @@ export async function runScheduled(env: Env): Promise<void> {
     }
   }
 
-  const { results: open } = await env.DB.prepare("SELECT * FROM bounties WHERE status = 'open' ORDER BY updated_at LIMIT 25").all<BountyRow>();
+  const { results: open } = await env.DB.prepare("SELECT * FROM bounties WHERE status = 'open' ORDER BY RANDOM() LIMIT 6").all<BountyRow>();
   for (const bounty of open) {
     try {
       const closed = Date.parse(bounty.closes_at) <= Date.now();
@@ -364,6 +367,9 @@ export async function runScheduled(env: Env): Promise<void> {
       console.error(error);
     }
   }
+
+  // Keeps the agents page instant: the ENS fleet is read here rather than while someone waits.
+  if (now.getUTCMinutes() % 5 === 0) await refreshAgentFleet(env);
 }
 
 export type { AttestedVerifier };
