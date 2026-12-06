@@ -10,7 +10,6 @@ export interface Env {
   VERIFIER_PRIVATE_KEY?: string;
   HEDERA_RELAYER_PRIVATE_KEY?: string;
   HEDERA_PRIVATE_KEY?: string;
-  /** Lets a new submission wake the GitHub Actions attestor at once instead of on its schedule. */
-  GITHUB_DISPATCH_TOKEN?: string;
-  GITHUB_REPOSITORY?: string;
+  /** Pins the Dito verification machine: the only key whose verdicts off-chain bounties accept. Required in live mode; local mode adopts whichever machine checks in. */
+  MACHINE_ADDRESS?: string;
 }

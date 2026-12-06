@@ -75,7 +75,7 @@ export function customVerifier(input: { id: string; wasmKeccak: `0x${string}`; m
     family: "custom",
     title: manifest.name,
     tagline: manifest.tagline,
-    description: manifest.description || `Published by ${input.author}. Attestors run its WASM module.`,
+    description: manifest.description || `Published by ${input.author}. The Dito verification machine runs its WASM module.`,
     modes: manifest.modes,
     scoreLabel: manifest.scoreLabel,
     fields: manifest.fields,
@@ -94,6 +94,6 @@ export function customVerifier(input: { id: string; wasmKeccak: `0x${string}`; m
  *   verify(paramsPtr: i32, paramsLen: i32, inputPtr: i32, inputLen: i32) -> i64
  * Params arrive as canonical JSON, the submission's `input` as UTF-8. A result ≥ 0 accepts with that score;
  * a negative result rejects. Without imports the module cannot read clocks, randomness or the network,
- * so every attestor gets the same answer.
+ * so the answer never depends on where it runs.
  */
 export const wasmAbi = "alloc(len) -> ptr; verify(paramsPtr, paramsLen, inputPtr, inputLen) -> i64 (≥0 score, <0 reject)";

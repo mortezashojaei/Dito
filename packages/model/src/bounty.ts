@@ -20,8 +20,6 @@ export const checkoutSchema = z
     mode: z.enum(["first", "best"]),
     revealWindow: z.coerce.number().int().min(0).max(maxRevealWindow).default(3600),
     commitRequired: z.boolean().optional(),
-    attestors: z.array(z.string()).max(16).optional(),
-    threshold: z.coerce.number().int().min(1).max(16).optional(),
   })
   .superRefine((value, ctx) => {
     if (rewardAmountPattern.test(value.rewardAmount) && Number(value.rewardAmount) <= 0) {

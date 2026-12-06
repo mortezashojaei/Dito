@@ -17,7 +17,7 @@ export type VerifierView = {
   fields: Field[];
   submission: { format: string; example: string };
   presets: Array<{ id: string; title: string; note: string }>;
-  /** For attested verifiers: the module every attestor runs, and its keccak256. */
+  /** For machine-checked verifiers: the module the verification machine runs, and its keccak256. */
   module: string | null;
   moduleHash: string | null;
   /** For on-chain verifiers: which checker contract the escrow calls. */
@@ -41,13 +41,11 @@ export type ConfigView = {
   networks: NetworkConfig[];
 };
 
-export type AttestorView = {
-  address: string;
-  name: string;
-  operator: string;
-  runtimes: string[];
-  createdAt: string;
-  lastSeenAt: string;
+/** The Dito verification machine: the one key that checks off-chain verifiers and signs the result. */
+export type MachineView = {
+  /** Null until MACHINE_ADDRESS is configured. */
+  address: string | null;
+  lastSeenAt: string | null;
   online: boolean;
   verdicts: number;
 };

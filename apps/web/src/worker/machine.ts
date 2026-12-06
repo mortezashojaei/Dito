@@ -1,23 +1,16 @@
 import { decodeAttestorSpec } from "@dito/chain";
 import { Hono, type Context } from "hono";
-import { getAddress, isAddress, isHex, type Hex } from "viem";
+import type { MachineView } from "@dito/model";
+import { getAddress, isHex, type Hex } from "viem";
 import { z } from "zod";
-import { attestorRegistrationIsValid, authenticateAttestor } from "./agent-auth";
+import { authenticateMachine, machineAddress } from "./agent-auth";
 import { resolveVerifier } from "./catalog";
 import { readNetwork } from "./chains";
 import type { Env } from "./env";
 import { recordVerdict } from "./flows";
-import { listAttestors, saveAttestor, type BountyRow, type SubmissionRow } from "./store";
+import { machineStatus, type BountyRow, type SubmissionRow } from "./store";
 
 type AppContext = Context<{ Bindings: Env }>;
-
-const registerSchema = z.object({
-  address: z.string().refine((value) => isAddress(value)),
-  name: z.string().trim().min(1).max(48),
-  operator: z.string().trim().min(1).max(80),
-  runtimes: z.array(z.string().max(40)).max(16).default([]),
-  signature: z.string(),
-});
 
 const verdictSchema = z.object({
   submissionId: z.string().uuid(),
@@ -27,29 +20,29 @@ const verdictSchema = z.object({
   signature: z.string().refine((value) => isHex(value)).nullable().optional(),
 });
 
-export function createAttestorRoutes(): Hono<{ Bindings: Env }> {
+export function createMachineRoutes(): Hono<{ Bindings: Env }> {
   const routes = new Hono<{ Bindings: Env }>();
-  routes.get("/", async (c) => c.json({ attestors: await listAttestors(c.env.DB) }));
-  routes.post("/", register);
-  routes.get("/:address/work", work);
+  routes.get("/", status);
+  routes.get("/work", work);
   routes.post("/verdicts", verdict);
   return routes;
 }
 
-async function register(c: AppContext): Promise<Response> {
-  const parsed = registerSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "Check the attestor registration." }, 400);
-  if (!(await attestorRegistrationIsValid(parsed.data))) return c.json({ error: "This attestor signature is not valid" }, 401);
-  const address = getAddress(parsed.data.address);
-  await saveAttestor(c.env.DB, { address, name: parsed.data.name, operator: parsed.data.operator, runtimes: parsed.data.runtimes });
-  return c.json({ attestor: (await listAttestors(c.env.DB)).find((item) => item.address === address) });
+/** Who the verification machine is and whether it has checked in recently. Public. */
+async function status(c: AppContext): Promise<Response> {
+  const address = await machineAddress(c.env);
+  const machine: MachineView = { address, ...(await machineStatus(c.env.DB, address)) };
+  return c.json({ machine });
 }
 
-/** Everything an attestor needs to check pending work it has not judged yet. All of it is public data. */
+/**
+ * Everything the machine needs to check pending work it has not judged yet. The data is public,
+ * but the request is signed so the app can show whether the machine is online.
+ */
 async function work(c: AppContext): Promise<Response> {
-  const raw = c.req.param("address") ?? "";
-  if (!isAddress(raw)) return c.json({ error: "Enter an attestor address" }, 400);
-  const address = getAddress(raw);
+  const machine = await authenticateMachine(c, "");
+  if (machine instanceof Response) return machine;
+  const address = machine.address;
   const { results } = await c.env.DB.prepare(
     `SELECT s.*, b.spec_hex, b.bounty_key, b.verifier_id, b.params_json, b.network, b.verifier_address, b.deadline, b.created_at AS bounty_created_at, b.status AS bounty_status, b.mode, b.best_score
      FROM submissions s JOIN bounties b ON b.id = s.bounty_id
@@ -96,8 +89,8 @@ async function work(c: AppContext): Promise<Response> {
 
 async function verdict(c: AppContext): Promise<Response> {
   const raw = await c.req.text();
-  const attestor = await authenticateAttestor(c, raw);
-  if (attestor instanceof Response) return attestor;
+  const machine = await authenticateMachine(c, raw);
+  if (machine instanceof Response) return machine;
   let json: unknown;
   try {
     json = JSON.parse(raw);
@@ -106,7 +99,7 @@ async function verdict(c: AppContext): Promise<Response> {
   }
   const parsed = verdictSchema.safeParse(json);
   if (!parsed.success) return c.json({ error: "Check the verdict." }, 400);
-  const result = await recordVerdict(c.env, attestor, {
+  const result = await recordVerdict(c.env, machine, {
     submissionId: parsed.data.submissionId,
     pass: parsed.data.pass,
     score: parsed.data.score ?? null,

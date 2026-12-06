@@ -1,4 +1,4 @@
-import { agentRegisterMessage, agentRequestMessage, attestorRegisterMessage, sha256Hex } from "@dito/model";
+import { agentRegisterMessage, agentRequestMessage, sha256Hex } from "@dito/model";
 import { applyD1Migrations, type D1Migration } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { PrivateKeyAccount } from "viem/accounts";
@@ -40,10 +40,11 @@ export async function registerAgent(account: PrivateKeyAccount, name: string) {
   if (response.status !== 200) throw new Error(await response.text());
 }
 
-export async function registerAttestor(account: PrivateKeyAccount, name: string) {
-  const signature = await account.signMessage({ message: attestorRegisterMessage(account.address, name, "tests") });
-  const response = await postJson("/api/attestors", { address: account.address, name, operator: "tests", runtimes: ["node"], signature });
-  if (response.status !== 200) throw new Error(await response.text());
+export async function signedGet(account: PrivateKeyAccount, path: string, bindings: Env = testEnv) {
+  const timestamp = String(Date.now());
+  const bodyHash = await sha256Hex(new Uint8Array());
+  const signature = await account.signMessage({ message: agentRequestMessage({ address: account.address, timestamp, method: "GET", path, bodyHash }) });
+  return request(path, { headers: { "dito-address": account.address, "dito-timestamp": timestamp, "dito-signature": signature } }, bindings);
 }
 
 export function inAnHour(): string {

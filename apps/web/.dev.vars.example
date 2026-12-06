@@ -1,9 +1,7 @@
 # Local mode simulates the escrow and checker contracts, so no chain or funds are needed.
 CHAIN_MODE=memory
 # Live mode reads contract addresses from packages/chain/src/deployments.json.
-# Optional relayers pay gas to forward attested proofs; anyone else may relay them too.
+# No machine config is needed locally: the app adopts whichever `pnpm machine` checks in.
+# Optional relayers pay gas to forward the machine's signed proofs; anyone else may relay them too.
 # RELAYER_PRIVATE_KEY=
 # HEDERA_RELAYER_PRIVATE_KEY=
-# Lets a new submission wake the GitHub Actions attestor immediately.
-# GITHUB_DISPATCH_TOKEN=
-# GITHUB_REPOSITORY=owner/repo

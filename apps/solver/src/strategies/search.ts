@@ -146,7 +146,7 @@ export function solveQueens(n: number): number[] | null {
   return place(0) ? columns : null;
 }
 
-/** Proof attempts a Lean specialist tries, one per round, until the attestors accept one. */
+/** Proof attempts a Lean specialist tries, one per round, until the verification machine accepts one. */
 export const leanTactics = [
   "by decide",
   "by omega",

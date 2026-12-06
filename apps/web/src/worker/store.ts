@@ -1,5 +1,5 @@
 import type { Network } from "@dito/chain";
-import type { AgentProfile, AttestorView, BountyStatus, BountyView, EventView, SubmissionStatus, SubmissionView, VerdictView } from "@dito/model";
+import type { AgentProfile, BountyStatus, BountyView, EventView, SubmissionStatus, SubmissionView, VerdictView } from "@dito/model";
 import { offlineAfterMs } from "@dito/model";
 import type { Runtime, WinMode } from "@dito/verifiers";
 
@@ -227,43 +227,33 @@ export async function signedVerdicts(db: D1Database, submissionId: string): Prom
   return results;
 }
 
-// Attestors and agents -----------------------------------------------------------
+// The verification machine and agents ----------------------------------------------
+// The machine's heartbeat lives in the attestors table: one row, keyed by its address.
 
-type AttestorRow = { address: string; name: string; operator: string; runtimes: string; created_at: string; last_seen_at: string; verdicts: number };
-
-export async function listAttestors(db: D1Database, now = Date.now()): Promise<AttestorView[]> {
-  const { results } = await db
-    .prepare("SELECT a.*, (SELECT COUNT(*) FROM verdicts v WHERE v.attestor = a.address) AS verdicts FROM attestors a ORDER BY a.created_at")
-    .all<AttestorRow>();
-  return results.map((row) => ({
-    address: row.address,
-    name: row.name,
-    operator: row.operator,
-    runtimes: JSON.parse(row.runtimes) as string[],
-    createdAt: row.created_at,
-    lastSeenAt: row.last_seen_at,
-    online: now - Date.parse(row.last_seen_at) < 15 * 60 * 1000,
-    verdicts: row.verdicts,
-  }));
+export async function machineStatus(db: D1Database, address: string | null, now = Date.now()): Promise<{ lastSeenAt: string | null; online: boolean; verdicts: number }> {
+  if (!address) return { lastSeenAt: null, online: false, verdicts: 0 };
+  const row = await db
+    .prepare("SELECT last_seen_at, (SELECT COUNT(*) FROM verdicts v WHERE v.attestor = ?1) AS verdicts FROM attestors WHERE address = ?1")
+    .bind(address)
+    .first<{ last_seen_at: string; verdicts: number }>();
+  if (!row) return { lastSeenAt: null, online: false, verdicts: 0 };
+  return { lastSeenAt: row.last_seen_at, online: now - Date.parse(row.last_seen_at) < 2 * 60 * 1000, verdicts: row.verdicts };
 }
 
-export async function getAttestor(db: D1Database, address: string): Promise<{ address: string; name: string } | null> {
-  return db.prepare("SELECT address, name FROM attestors WHERE address = ?").bind(address).first<{ address: string; name: string }>();
+export async function latestMachine(db: D1Database): Promise<string | null> {
+  const row = await db.prepare("SELECT address FROM attestors ORDER BY last_seen_at DESC LIMIT 1").first<{ address: string }>();
+  return row?.address ?? null;
 }
 
-export async function saveAttestor(db: D1Database, input: { address: string; name: string; operator: string; runtimes: string[] }): Promise<void> {
+export async function touchMachine(db: D1Database, address: string, name: string): Promise<void> {
   const now = new Date().toISOString();
   await db
     .prepare(
-      `INSERT INTO attestors (address, name, operator, runtimes, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(address) DO UPDATE SET name = excluded.name, operator = excluded.operator, runtimes = excluded.runtimes, last_seen_at = excluded.last_seen_at`,
+      `INSERT INTO attestors (address, name, operator, runtimes, created_at, last_seen_at) VALUES (?, ?, 'dito', '[]', ?, ?)
+       ON CONFLICT(address) DO UPDATE SET name = excluded.name, last_seen_at = excluded.last_seen_at`,
     )
-    .bind(input.address, input.name, input.operator, JSON.stringify(input.runtimes), now, now)
+    .bind(address, name, now, now)
     .run();
-}
-
-export async function touchAttestor(db: D1Database, address: string): Promise<void> {
-  await db.prepare("UPDATE attestors SET last_seen_at = ? WHERE address = ?").bind(new Date().toISOString(), address).run();
 }
 
 type AgentRow = { address: string; name: string; specialty: string; ens_name: string | null; created_at: string; last_seen_at: string; accepted: number; rejected: number; paid: number };

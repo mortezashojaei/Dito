@@ -1,7 +1,7 @@
 import type { CheckResult } from "@dito/verifiers";
 import type { Hex } from "viem";
 
-/** One piece of pending work, as GET /api/attestors/:address/work returns it. */
+/** One piece of pending work, as GET /api/machine/work returns it. */
 export type WorkItem = {
   submissionId: string;
   bountyId: string;

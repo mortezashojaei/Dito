@@ -67,13 +67,13 @@ export type OnchainVerifier<P = any, S = any> = Base<P> & {
   check(params: P, solution: S): CheckResult;
 };
 
-/** Checked off chain by each attestor in the requester's set, who sign the verdict. */
+/** Checked off chain by the Dito verification machine, which signs the verdict. */
 export type AttestedVerifier<P = any, S = any> = Base<P> & {
   runtime: "attested";
-  /** Names the code every attestor must run. Its keccak256 is committed in the spec. */
+  /** Names the code the verification machine must run. Its keccak256 is committed in the spec. */
   module: string;
   parseSubmission(raw: unknown): Parsed<S>;
-  /** Files the params reference, which attestors must download. */
+  /** Files the params reference, which the verification machine downloads. */
   files(params: P): FileRef[];
 };
 

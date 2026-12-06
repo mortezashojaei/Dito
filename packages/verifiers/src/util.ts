@@ -97,7 +97,7 @@ export function isqrt(value: bigint): bigint {
   return y;
 }
 
-/** Binds a piece of attested work to its bounty and payee. Attestors sign this hash. */
+/** Binds a piece of attested work to its bounty and payee. The verification machine signs this hash. */
 export function submissionHashOf(bountyKey: string, payee: string, data: unknown): Hex {
   return keccak256(toBytes(canonicalJson({ bounty: bountyKey.toLowerCase(), data, payee: getAddress(payee) })));
 }

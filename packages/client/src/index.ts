@@ -1,4 +1,4 @@
-import { agentRegisterMessage, agentRequestMessage, attestorRegisterMessage, sha256Hex, type AttestorView, type BountyDetail, type BountyView, type ConfigView, type SubmissionView, type VerifierView } from "@dito/model";
+import { agentRegisterMessage, agentRequestMessage, sha256Hex, type BountyDetail, type BountyView, type ConfigView, type MachineView, type SubmissionView, type VerifierView } from "@dito/model";
 import type { PrivateKeyAccount } from "viem";
 
 export class DitoError extends Error {
@@ -73,9 +73,8 @@ export class DitoClient {
     return this.request("/api/agents", "POST", { ...profile, address: this.account.address, signature }, false);
   }
 
-  async registerAttestor(profile: { name: string; operator: string; runtimes: string[] }) {
-    const signature = await this.account.signMessage({ message: attestorRegisterMessage(this.account.address, profile.name, profile.operator) });
-    return this.request<{ attestor: AttestorView }>("/api/attestors", "POST", { ...profile, address: this.account.address, signature }, false);
+  machine() {
+    return this.request<{ machine: MachineView }>("/api/machine").then((body) => body.machine);
   }
 
   submit(bountyId: string, data: unknown) {

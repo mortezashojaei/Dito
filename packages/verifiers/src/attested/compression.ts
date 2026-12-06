@@ -22,7 +22,7 @@ export const compression: AttestedVerifier<Params, Submission> = {
   title: "Compress a corpus",
   tagline: "Same bytes back, fewer bytes sent",
   description:
-    "Upload up to four files and choose the formats you accept. Each attestor decompresses every part and compares it byte for byte. Allow \"bring your own decompressor\" and the WASM decoder counts toward the size, as in the Hutter Prize.",
+    "Upload up to four files and choose the formats you accept. The verification machine decompresses every part and compares it byte for byte. Allow \"bring your own decompressor\" and the WASM decoder counts toward the size, as in the Hutter Prize.",
   modes: ["best", "first"],
   scoreLabel: "total bytes",
   fields: [

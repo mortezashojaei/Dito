@@ -1,4 +1,4 @@
-// One command for the local demo: the app in memory mode, two attestors, seeded bounties and the reference solvers.
+// One command for the local demo: the app in memory mode, the Dito verification machine, seeded bounties and the reference solvers.
 // Usage: pnpm demo [--fresh]   (--fresh wipes the local database first)
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
@@ -8,20 +8,15 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fresh = process.argv.includes("--fresh");
 
-// Public Anvil test keys: fine for a laptop demo, never for real funds.
-const attestors = [
-  { name: "Laptop", key: "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a" },
-  { name: "Second", key: "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba" },
-];
 
 const devVars = `${root}apps/web/.dev.vars`;
 if (!existsSync(devVars)) copyFileSync(`${root}apps/web/.dev.vars.example`, devVars);
-const chainMode = readFileSync(devVars, "utf8").match(/^CHAIN_MODE=(.*)$/m)?.[1]?.trim();
+const vars = readFileSync(devVars, "utf8");
+const chainMode = vars.match(/^CHAIN_MODE=(.*)$/m)?.[1]?.trim();
 if (chainMode !== "memory") {
   console.error(`apps/web/.dev.vars has CHAIN_MODE=${chainMode ?? "(unset)"}. The demo needs CHAIN_MODE=memory so no chain or funds are touched.`);
   process.exit(1);
 }
-
 if (fresh) {
   rmSync(`${root}apps/web/.wrangler/state`, { recursive: true, force: true });
   console.log("Cleared the local database.");
@@ -107,11 +102,15 @@ async function waitForApi() {
 start("app", "pnpm", ["--filter", "@dito/web", "dev", "--port", String(port), "--strictPort"]);
 await waitForApi();
 
-for (const attestor of attestors) {
-  start(attestor.name.toLowerCase(), "pnpm", ["attestor"], { ATTESTOR_PRIVATE_KEY: attestor.key, ATTESTOR_NAME: attestor.name, API_URL: api, ATTESTOR_INTERVAL_MS: "5000" });
+// The same machine you run against production, with its key from apps/machine/.machine-key.
+// Local mode adopts it, so off-chain bounties can be published once it has checked in.
+start("machine", "pnpm", ["machine"], { API_URL: api, MACHINE_INTERVAL_MS: "5000" });
+const machineStarted = Date.now();
+for (let attempt = 0; attempt < 60; attempt++) {
+  const { machine } = await (await fetch(`${api}/api/machine`)).json();
+  if (machine.lastSeenAt && Date.parse(machine.lastSeenAt) >= machineStarted) break;
+  await new Promise((resolve) => setTimeout(resolve, 1000));
 }
-// Attestors register on start; bounties published after that can name them.
-await new Promise((resolve) => setTimeout(resolve, 6000));
 
 const listing = await fetch(`${api}/api/bounties`);
 if (!listing.ok) throw new Error(`GET /api/bounties answered ${listing.status}.`);

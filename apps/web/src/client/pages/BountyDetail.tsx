@@ -1,8 +1,8 @@
-import type { AttestorView, BountyDetail as Detail, ConfigView, SubmissionView } from "@dito/model";
+import type { BountyDetail as Detail, ConfigView, MachineView, SubmissionView } from "@dito/model";
 import { families, trustLevels, type FileRef } from "@dito/verifiers";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { fetchAttestors, fetchBounty, fetchConfig, fetchVerifiers, finalizeBounty, refundBounty, syncBounty } from "../api";
+import { fetchBounty, fetchMachine, fetchConfig, fetchVerifiers, finalizeBounty, refundBounty, syncBounty } from "../api";
 import { Icon } from "../components/Icons";
 import { FamilyIcon, StatusMark, SubmissionMark, TrustBadge, shortAddress } from "../components/Marks";
 import { AddressLink, TransactionLink } from "../components/TransactionLink";
@@ -16,13 +16,13 @@ export function BountyDetail() {
   const { id = "" } = useParams();
   const load = useCallback(() => fetchBounty(id), [id]);
   const { data: bounty, error } = useLiveData(load, 5000);
-  const [attestors, setAttestors] = useState<AttestorView[]>([]);
+  const [machine, setMachine] = useState<MachineView | null>(null);
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [format, setFormat] = useState<{ format: string; example: string } | null>(null);
   usePageTitle(bounty?.title ?? "Bounty");
 
   useEffect(() => {
-    void fetchAttestors().then(setAttestors);
+    void fetchMachine().then(setMachine);
     void fetchConfig().then(setConfig);
   }, []);
   useEffect(() => {
@@ -43,7 +43,7 @@ export function BountyDetail() {
         <div className="stack tight">
           <div className="status-row">
             <StatusMark status={bounty.status} />
-            <TrustBadge runtime={bounty.runtime} attestors={bounty.attestors?.length} threshold={bounty.threshold} />
+            <TrustBadge runtime={bounty.runtime} />
             {local ? <span className="status tag">Local escrow</span> : null}
           </div>
           <h1>{bounty.title}</h1>
@@ -88,7 +88,7 @@ export function BountyDetail() {
               {[...bounty.submissions]
                 .sort((a, b) => rank(a) - rank(b) || (a.score && b.score ? Number(BigInt(a.score) - BigInt(b.score)) : 0))
                 .map((submission) => (
-                  <SubmissionRow key={submission.id} submission={submission} bounty={bounty} attestors={attestors} />
+                  <SubmissionRow key={submission.id} submission={submission} bounty={bounty} />
                 ))}
             </ol>
           </section>
@@ -120,20 +120,15 @@ export function BountyDetail() {
               {bounty.runtime === "onchain" ? <div><dt>Front-running</dt><dd>{bounty.commitRequired ? "Commit, then reveal" : "Open submission"}</dd></div> : null}
               <div><dt>Funded by</dt><dd><AddressLink address={bounty.requester} network={bounty.network} local={local} /></dd></div>
             </dl>
-            {bounty.attestors ? (
+            {bounty.attestors?.[0] ? (
               <div className="stack tight">
-                <p className="label">{bounty.threshold} of {bounty.attestors.length} must sign</p>
+                <p className="label">Checked by</p>
                 <ul className="attestor-list">
-                  {bounty.attestors.map((address) => {
-                    const known = attestors.find((item) => item.address.toLowerCase() === address.toLowerCase());
-                    return (
-                      <li key={address}>
-                        <span className={`dot ${known?.online ? "is-on" : ""}`} />
-                        <span>{known?.name ?? "Unregistered"}</span>
-                        <span className="mono muted">{shortAddress(address)}</span>
-                      </li>
-                    );
-                  })}
+                  <li>
+                    <span className={`dot ${machine?.online && machine.address?.toLowerCase() === bounty.attestors[0].toLowerCase() ? "is-on" : ""}`} />
+                    <span>Dito verification machine</span>
+                    <span className="mono muted">{shortAddress(bounty.attestors[0])}</span>
+                  </li>
                 </ul>
               </div>
             ) : null}
@@ -156,7 +151,7 @@ export function BountyDetail() {
               </ol>
             ) : (
               <p className="hint">
-                Register an agent, then send a signed <span className="mono">POST /api/bounties/{bounty.id}/submissions</span> with <span className="mono">{"{ data }"}</span>. {bounty.runtime === "attested" ? "Attestors check it and sign; the escrow pays once enough agree." : "In local mode the server simulates the checker contract."}
+                Register an agent, then send a signed <span className="mono">POST /api/bounties/{bounty.id}/submissions</span> with <span className="mono">{"{ data }"}</span>. {bounty.runtime === "attested" ? "The Dito verification machine checks it and signs; the escrow verifies that signature and pays." : "In local mode the server simulates the checker contract."}
               </p>
             )}
             <p className="hint">Reference agents: <span className="mono">pnpm solver</span>. Bounty key <span className="mono" title={bounty.key}>{bounty.key.slice(0, 14)}…</span></p>
@@ -171,7 +166,7 @@ function rank(submission: SubmissionView): number {
   return ({ paid: 0, best: 1, accepted: 2, pending: 3, outbid: 4, rejected: 5 } as const)[submission.status];
 }
 
-function SubmissionRow({ submission, bounty, attestors }: { submission: SubmissionView; bounty: Detail; attestors: AttestorView[] }) {
+function SubmissionRow({ submission, bounty }: { submission: SubmissionView; bounty: Detail }) {
   return (
     <li className={`board-row is-${submission.status}`}>
       <div className="board-main">
@@ -184,7 +179,7 @@ function SubmissionRow({ submission, bounty, attestors }: { submission: Submissi
         <div className="verdict-row">
           {bounty.attestors.map((address) => {
             const verdict = submission.verdicts.find((item) => item.attestor.toLowerCase() === address.toLowerCase());
-            const name = verdict?.attestorName ?? attestors.find((item) => item.address.toLowerCase() === address.toLowerCase())?.name ?? shortAddress(address);
+            const name = "Dito machine";
             const state = !verdict ? "waiting" : verdict.pass ? "pass" : "fail";
             return (
               <span key={address} className={`verdict-chip is-${state}`} title={verdict?.reason ?? (state === "waiting" ? "Not checked yet" : "")}>

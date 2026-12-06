@@ -4,7 +4,7 @@ import { moduleHash, paramsHash, sha256Hex, decodeBase64, type VerifierDefinitio
 import { Hono, type Context } from "hono";
 import { getAddress, isAddress, isHex, keccak256, type Hex } from "viem";
 import { z } from "zod";
-import { authenticateAgent } from "./agent-auth";
+import { authenticateAgent, machineAddress } from "./agent-auth";
 import { resolveVerifier } from "./catalog";
 import { readNetwork } from "./chains";
 import type { Env } from "./env";
@@ -17,7 +17,6 @@ import {
   bountyView,
   getBountyRow,
   insertBounty,
-  listAttestors,
   listBountyRows,
   listEvents,
   readBlob,
@@ -197,7 +196,7 @@ async function buildSpec(
   c: AppContext,
   verifier: VerifierDefinition,
   params: unknown,
-  input: { attestors?: string[]; threshold?: number; commitRequired?: boolean; network: "sepolia" | "hedera-testnet" },
+  input: { commitRequired?: boolean; network: "sepolia" | "hedera-testnet" },
 ): Promise<{ spec: Hex; verifierAddress: string; attestors: string[] | null; threshold: number | null; commitRequired: boolean } | Response> {
   const deployment = readNetwork(c.env, input.network).deployment!;
   if (verifier.runtime === "onchain") {
@@ -208,13 +207,11 @@ async function buildSpec(
   if (files.length && !(await blobsExist(c.env.DB, files.map((file) => file.sha256)))) {
     return c.json({ error: "Upload the files first.", fields: { "params.files": "Upload the files first" } }, 400);
   }
-  const registered = await listAttestors(c.env.DB);
-  const requested = input.attestors?.length ? input.attestors : registered.map((attestor) => attestor.address);
-  if (!requested.length) return c.json({ error: "No attestors are registered yet.", fields: { attestors: "Choose at least one attestor" } }, 400);
-  if (!requested.every((address) => isAddress(address))) return c.json({ error: "Check the attestors", fields: { attestors: "Use attestor addresses" } }, 400);
-  const attestors = [...new Set(requested.map((address) => getAddress(address)))];
-  const threshold = input.threshold ?? (attestors.length <= 2 ? attestors.length : Math.floor(attestors.length / 2) + 1);
-  if (threshold > attestors.length) return c.json({ error: "The threshold is above the number of attestors.", fields: { threshold: "Too high" } }, 400);
+  // Off-chain verifiers are checked by the one Dito verification machine. The escrow accepts its signature alone.
+  const machine = await machineAddress(c.env);
+  if (!machine) return c.json({ error: "No verification machine has checked in yet. Start one with pnpm machine." }, 503);
+  const attestors = [machine];
+  const threshold = 1;
   const spec = encodeAttestorSpec({ attestors, threshold, moduleHash: moduleHash(verifier.module), paramsHash: paramsHash(params) });
   return { spec, verifierAddress: deployment.attestorSet, attestors, threshold, commitRequired: false };
 }

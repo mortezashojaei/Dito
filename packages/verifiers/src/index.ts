@@ -32,7 +32,7 @@ export const families: Record<Family, { title: string; line: string }> = {
   reproduce: { title: "Reproduce bytes", line: "Smaller encodings of exactly your data." },
   outcome: { title: "On-chain outcome", line: "Pay for a result on chain, by any route." },
   code: { title: "Code challenge", line: "Code that passes your cases, ranked by cost." },
-  custom: { title: "Community verifiers", line: "Published as WASM by anyone; run by attestors." },
+  custom: { title: "Community verifiers", line: "Published as WASM by anyone; run by the Dito verification machine." },
 };
 
 export const trustLevels = {
@@ -41,8 +41,8 @@ export const trustLevels = {
     line: "The escrow calls the checker contract itself. No key, server or person can approve or block a payout.",
   },
   attested: {
-    label: "m-of-n attestors",
-    line: "Independent attestors each re-run the same verifier code and sign. Escrow pays only when enough of the attestors you chose agree.",
+    label: "Dito machine",
+    line: "The Dito verification machine runs the verifier and signs the verdict. The escrow holds the reward and pays only on that signature.",
   },
 } as const;
 

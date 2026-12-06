@@ -11,7 +11,8 @@
     "test": "pnpm -r --if-present test && forge test --root packages/contracts",
     "typecheck": "pnpm -r --if-present typecheck",
     "solver": "pnpm --filter @dito/solver start",
-    "attestor": "pnpm --filter @dito/attestor start",
+    "machine": "pnpm --filter @dito/machine start",
+    "machine:prod": "API_URL=https://dito.mshojaei179.workers.dev pnpm --filter @dito/machine start",
     "contracts:build": "pnpm --filter @dito/contracts build",
     "contracts:deploy": "node packages/contracts/script/deploy.mjs",
     "demo": "node scripts/demo.mjs"

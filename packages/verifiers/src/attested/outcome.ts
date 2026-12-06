@@ -18,7 +18,7 @@ export const outcome: AttestedVerifier<Params, Submission> = {
   title: "Make something happen on chain",
   tagline: "An intent: pay for the result, not the route",
   description:
-    "State the result you want: at least this much of a token arriving at an address. Any route, DEX or bridge counts. Attestors read the solver's transaction receipt and add up the transfers to the recipient.",
+    "State the result you want: at least this much of a token arriving at an address. Any route, DEX or bridge counts. The verification machine reads the solver's transaction receipt and add up the transfers to the recipient.",
   modes: ["first"],
   scoreLabel: "none",
   fields: [

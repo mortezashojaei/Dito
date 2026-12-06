@@ -1,8 +1,8 @@
-import type { AttestorView, CheckoutSession, ConfigView, VerifierView } from "@dito/model";
+import type { CheckoutSession, ConfigView, MachineView, VerifierView } from "@dito/model";
 import { families, findBuiltin, type Family } from "@dito/verifiers";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { ApiError, confirmCheckout, fetchAttestors, fetchConfig, fetchVerifiers, readCheckout, startCheckout } from "../api";
+import { ApiError, confirmCheckout, fetchConfig, fetchMachine, fetchVerifiers, readCheckout, startCheckout } from "../api";
 import { FieldInput } from "../components/FieldInput";
 import { Icon } from "../components/Icons";
 import { FamilyIcon, TrustBadge, shortAddress } from "../components/Marks";
@@ -95,7 +95,7 @@ function BountyComposer(props: { verifier: VerifierView; onBack: () => void }) {
   const navigate = useNavigate();
   const wallet = useWallet();
   const [config, setConfig] = useState<ConfigView | null>(null);
-  const [attestors, setAttestors] = useState<AttestorView[]>([]);
+  const [machine, setMachine] = useState<MachineView | null>(null);
   const [params, setParams] = useState<Record<string, unknown>>(() => initialParams(verifier));
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -105,8 +105,6 @@ function BountyComposer(props: { verifier: VerifierView; onBack: () => void }) {
   const [mode, setMode] = useState(verifier.modes[0]!);
   const [revealMinutes, setRevealMinutes] = useState("60");
   const [commitRequired, setCommitRequired] = useState(true);
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [threshold, setThreshold] = useState(1);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -115,15 +113,7 @@ function BountyComposer(props: { verifier: VerifierView; onBack: () => void }) {
 
   useEffect(() => {
     void fetchConfig().then(setConfig);
-    if (verifier.runtime === "attested") {
-      void fetchAttestors().then((list) => {
-        setAttestors(list);
-        const online = list.filter((item) => item.online).map((item) => item.address);
-        const initial = online.length ? online : list.map((item) => item.address);
-        setChosen(initial);
-        setThreshold(initial.length <= 2 ? Math.max(1, initial.length) : Math.floor(initial.length / 2) + 1);
-      });
-    }
+    if (verifier.runtime === "attested") void fetchMachine().then(setMachine);
   }, [verifier]);
 
   const definition = useMemo(() => findBuiltin(verifier.id), [verifier.id]);
@@ -175,8 +165,6 @@ function BountyComposer(props: { verifier: VerifierView; onBack: () => void }) {
         mode,
         revealWindow: Math.round(Number(revealMinutes || "0") * 60),
         commitRequired: verifier.runtime === "onchain" ? commitRequired : undefined,
-        attestors: verifier.runtime === "attested" ? chosen : undefined,
-        threshold: verifier.runtime === "attested" ? threshold : undefined,
       });
       writePending({ session, token });
       setPending({ session, token });
@@ -233,7 +221,7 @@ function BountyComposer(props: { verifier: VerifierView; onBack: () => void }) {
           <h1>{verifier.title}</h1>
           <p className="lede">{verifier.description}</p>
         </div>
-        <TrustBadge runtime={verifier.runtime} attestors={verifier.runtime === "attested" ? chosen.length : null} threshold={threshold} />
+        <TrustBadge runtime={verifier.runtime} />
       </div>
 
       <div className="composer-grid">
@@ -280,7 +268,7 @@ function BountyComposer(props: { verifier: VerifierView; onBack: () => void }) {
               <div className="field">
                 <label htmlFor="reveal">{mode === "best" && commitRequired && verifier.runtime === "onchain" ? "Reveal window (minutes)" : "Grace period (minutes)"}</label>
                 <input id="reveal" inputMode="numeric" value={revealMinutes} onChange={(event) => setRevealMinutes(event.target.value)} />
-                <p className="hint">{verifier.runtime === "attested" ? "Time for attestors to finish checking work sent near the deadline." : "Time after the deadline to reveal committed proofs."}</p>
+                <p className="hint">{verifier.runtime === "attested" ? "Time for the verification machine to finish checking work sent near the deadline." : "Time after the deadline to reveal committed proofs."}</p>
               </div>
             </div>
             {verifier.runtime === "onchain" ? (
@@ -297,36 +285,12 @@ function BountyComposer(props: { verifier: VerifierView; onBack: () => void }) {
           {verifier.runtime === "attested" ? (
             <section className="panel stack">
               <h2>Who checks the work</h2>
-              <p className="hint">Each attestor independently runs <span className="mono">{verifier.module}</span> on every submission and signs its verdict. The escrow pays only when your threshold agree. The set is fixed in the bounty's spec hash.</p>
-              {attestors.length === 0 ? <p className="field-error">No attestors are registered yet. Run one with <span className="mono">pnpm attestor</span>.</p> : null}
-              <ul className="attestor-pick">
-                {attestors.map((item) => {
-                  const on = chosen.includes(item.address);
-                  return (
-                    <li key={item.address}>
-                      <label className="check-row">
-                        <input type="checkbox" checked={on} onChange={() => setChosen((current) => (on ? current.filter((address) => address !== item.address) : [...current, item.address]))} />
-                        <span>
-                          <strong>{item.name}</strong>
-                          <span className="hint">
-                            <span className={`dot ${item.online ? "is-on" : ""}`} /> {item.online ? "Online" : "Offline"} · {item.operator} · <span className="mono">{shortAddress(item.address)}</span>
-                          </span>
-                        </span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-              {chosen.length ? (
-                <div className="field narrow">
-                  <label htmlFor="threshold">Signatures required</label>
-                  <select id="threshold" value={threshold} onChange={(event) => setThreshold(Number(event.target.value))}>
-                    {chosen.map((_, index) => (
-                      <option key={index} value={index + 1}>{`${index + 1} of ${chosen.length}`}</option>
-                    ))}
-                  </select>
-                  {fields.attestors || fields.threshold ? <p className="field-error">{fields.attestors ?? fields.threshold}</p> : null}
-                </div>
+              <p className="hint">The Dito verification machine runs <span className="mono">{verifier.module}</span> on every submission and signs its verdict. The escrow pays only on that signature, and the machine's address is fixed in the bounty's spec hash.</p>
+              {machine && !machine.address ? <p className="field-error">This deployment has no verification machine yet, so it cannot take this kind of bounty.</p> : null}
+              {machine?.address ? (
+                <p className="hint">
+                  <span className={`dot ${machine.online ? "is-on" : ""}`} /> {machine.online ? "Online" : "Offline right now; work waits until it is back"} · <span className="mono">{shortAddress(machine.address)}</span>
+                </p>
               ) : null}
             </section>
           ) : null}

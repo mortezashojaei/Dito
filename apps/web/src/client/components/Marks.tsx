@@ -15,7 +15,7 @@ export function StatusMark(props: { status: BountyStatus }) {
 }
 
 const submissionLabel: Record<SubmissionStatus, string> = {
-  pending: "With attestors",
+  pending: "Being checked",
   accepted: "Accepted",
   rejected: "Rejected",
   best: "Leading",
@@ -38,7 +38,7 @@ export function FamilyIcon(props: { family: Family; size?: "sm" | "md" }) {
 }
 
 /** Who decides the payout, in one glance. */
-export function TrustBadge(props: { runtime: Runtime; attestors?: number | null; threshold?: number | null }) {
+export function TrustBadge(props: { runtime: Runtime }) {
   if (props.runtime === "onchain") {
     return (
       <span className="trust-badge is-onchain" title="The escrow calls the checker contract itself. No key or server can approve or block a payout.">
@@ -48,9 +48,9 @@ export function TrustBadge(props: { runtime: Runtime; attestors?: number | null;
     );
   }
   return (
-    <span className="trust-badge is-attested" title="Independent attestors re-run the verifier and sign. Escrow pays when enough agree.">
+    <span className="trust-badge is-attested" title="The Dito verification machine runs the verifier and signs the result. The escrow checks that signature on chain.">
       <Icon name="sign" />
-      {props.attestors ? `${props.threshold}-of-${props.attestors} attestors` : "m-of-n attestors"}
+      Dito machine
     </span>
   );
 }

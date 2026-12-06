@@ -1,4 +1,4 @@
-import type { AgentProfile, AttestorView, BountyDetail, BountyView, CheckoutSession, ConfigView, VerifierView } from "@dito/model";
+import type { AgentProfile, BountyDetail, BountyView, CheckoutSession, ConfigView, MachineView, VerifierView } from "@dito/model";
 
 export class ApiError extends Error {
   constructor(
@@ -36,7 +36,7 @@ export const fetchConfig = () => requestJson<ConfigView>("/api/config");
 export const fetchVerifiers = () => requestJson<{ verifiers: VerifierView[] }>("/api/verifiers").then((body) => body.verifiers);
 export const listBounties = () => requestJson<{ bounties: BountyView[] }>("/api/bounties").then((body) => body.bounties);
 export const fetchBounty = (id: string) => requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}`).then((body) => body.bounty);
-export const fetchAttestors = () => requestJson<{ attestors: AttestorView[] }>("/api/attestors").then((body) => body.attestors);
+export const fetchMachine = () => requestJson<{ machine: MachineView }>("/api/machine").then((body) => body.machine);
 export const fetchAgents = () => requestJson<{ agents: AgentProfile[] }>("/api/agents").then((body) => body.agents);
 
 export async function uploadFile(file: File): Promise<{ name: string; sha256: string; size: number }> {
@@ -57,8 +57,6 @@ export type CheckoutInput = {
   mode: "first" | "best";
   revealWindow: number;
   commitRequired?: boolean;
-  attestors?: string[];
-  threshold?: number;
 };
 
 export const startCheckout = (input: CheckoutInput) => requestJson<{ session: CheckoutSession; token: string }>("/api/bounties/checkout", post(input));

@@ -12,7 +12,7 @@ describe("worthSending", () => {
     expect(worthSending(bounty({ bestScore: "40" }), [], 39n)).toBe(true);
   });
 
-  it("waits while its own work is with the attestors", () => {
+  it("waits while its own work is being checked", () => {
     expect(worthSending(bounty({ mode: "first" }), [{ status: "pending" } as never], undefined)).toBe(false);
   });
 

@@ -30,7 +30,7 @@ const { parentPort, workerData } = require("node:worker_threads");
 
 type Reply = { result?: string; output?: Uint8Array; error?: string };
 
-/** Runs untrusted WASM in a separate thread with a time and memory limit, so a module cannot hang the attestor. */
+/** Runs untrusted WASM in a separate thread with a time and memory limit, so a module cannot hang the machine. */
 function isolated(data: { kind: "verify" | "decode"; wasm: Uint8Array; a: Uint8Array; b?: Uint8Array; max?: number }, timeoutMs = 10_000): Promise<Reply> {
   return new Promise((resolve) => {
     const worker = new Worker(workerSource, { eval: true, workerData: data, resourceLimits: { maxOldGenerationSizeMb: 256 } });

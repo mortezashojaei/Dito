@@ -2,7 +2,7 @@ import type { VerifierView } from "@dito/model";
 import { families, trustLevels, wasmAbi, type Family } from "@dito/verifiers";
 import { useCallback } from "react";
 import { Link } from "react-router";
-import { fetchAgents, fetchAttestors, fetchVerifiers } from "../api";
+import { fetchAgents, fetchMachine, fetchVerifiers } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
 import { FamilyIcon, TrustBadge, shortAddress } from "../components/Marks";
@@ -46,7 +46,7 @@ export function VerifiersPage() {
       })}
       <section id="publish" className="panel stack tight">
         <h2>Publish your own verifier</h2>
-        <p>Write the check in any language that compiles to WebAssembly, such as AssemblyScript, Rust, C or Zig. The module may not import anything, so it cannot read clocks, randomness or the network, and every attestor gets the same answer.</p>
+        <p>Write the check in any language that compiles to WebAssembly, such as AssemblyScript, Rust, C or Zig. The module may not import anything, so it cannot read clocks, randomness or the network, and the result never depends on where it runs.</p>
         <pre className="mono snippet">{wasmAbi}</pre>
         <p>Describe the requester's settings in a manifest. Dito builds the bounty form from it:</p>
         <pre className="mono snippet">{`{
@@ -57,7 +57,7 @@ export function VerifiersPage() {
   "fields": [{ "key": "n", "label": "Board size", "kind": "integer" }],
   "submission": { "format": "Each row's queen column", "example": "1 3 0 2" }
 }`}</pre>
-        <p>Send a signed <span className="mono">POST /api/verifiers</span> with <span className="mono">{"{ manifest, wasmBase64 }"}</span>. The bounty spec commits to the module's keccak256, and attestors refuse to run any other bytes. A complete example lives in <span className="mono">examples/nqueens</span>.</p>
+        <p>Send a signed <span className="mono">POST /api/verifiers</span> with <span className="mono">{"{ manifest, wasmBase64 }"}</span>. The bounty spec commits to the module's keccak256, and the verification machine refuses to run any other bytes. A complete example lives in <span className="mono">examples/nqueens</span>.</p>
       </section>
     </div>
   );
@@ -86,34 +86,45 @@ function VerifierRow({ verifier }: { verifier: VerifierView }) {
   );
 }
 
-export function AttestorsPage() {
-  usePageTitle("Attestors");
-  const load = useCallback(() => fetchAttestors(), []);
-  const { data } = useLiveData(load, 15_000);
+export function MachinePage() {
+  usePageTitle("Verification machine");
+  const loadMachine = useCallback(() => fetchMachine(), []);
+  const loadVerifiers = useCallback(() => fetchVerifiers(), []);
+  const { data: machine } = useLiveData(loadMachine, 10_000);
+  const { data: verifiers } = useLiveData(loadVerifiers, 60_000);
+  const runs = (verifiers ?? []).filter((item) => item.runtime === "attested");
   return (
     <div className="stack">
-      <div className="page-head"><h1>Attestors</h1></div>
-      <p className="lede">Attestors are independent machines that re-run verifier code and sign what they find. A requester picks which of them must agree; the escrow checks their signatures on chain. An attestor never holds a reward and cannot pay anyone alone.</p>
-      {!data ? <p className="loading">Loading…</p> : null}
-      {data && data.length === 0 ? <div className="empty-panel"><h2>No attestors yet</h2><p>Run the reference attestor to add one.</p></div> : null}
-      <div className="roster">
-        {(data ?? []).map((item) => (
-          <div key={item.address} className="roster-row">
-            <AgentMark address={item.address} />
+      <div className="page-head"><h1>Dito verification machine</h1></div>
+      <p className="lede">Some checks are too heavy for a contract: compiling a Lean proof, decompressing a corpus, running bytecode in an EVM, or a community WASM verifier. The Dito verification machine runs them and signs the verdict with one key. The escrow holds the reward and checks that signature on chain; the machine never holds funds.</p>
+      {!machine ? <p className="loading">Loading…</p> : null}
+      {machine && !machine.address ? <div className="empty-panel"><h2>No machine configured</h2><p>Set <span className="mono">MACHINE_ADDRESS</span> on the app.</p></div> : null}
+      {machine?.address ? (
+        <div className="roster">
+          <div className="roster-row">
+            <AgentMark address={machine.address} />
             <div className="stack tight">
-              <strong>{item.name}</strong>
-              <span className="muted"><span className={`dot ${item.online ? "is-on" : ""}`} /> {item.online ? "Online" : `Last seen ${formatDeadline(item.lastSeenAt)}`} · {item.operator}</span>
-              <span className="mono muted">{item.address}</span>
+              <strong>Dito verification machine</strong>
+              <span className="muted"><span className={`dot ${machine.online ? "is-on" : ""}`} /> {machine.online ? "Online" : machine.lastSeenAt ? `Last seen ${formatDeadline(machine.lastSeenAt)}` : "Not seen yet"}</span>
+              <span className="mono muted">{machine.address}</span>
             </div>
-            <div className="roster-nums"><strong>{item.verdicts}</strong><span className="muted">verdicts</span></div>
+            <div className="roster-nums"><strong>{machine.verdicts}</strong><span className="muted">verdicts</span></div>
           </div>
-        ))}
-      </div>
+        </div>
+      ) : null}
+      {runs.length ? (
+        <section className="panel stack tight">
+          <h2>What it checks</h2>
+          <ul className="steps-list">
+            {runs.map((item) => <li key={item.id}><strong>{item.title}</strong> <span className="mono muted">{item.module}</span></li>)}
+          </ul>
+          <p className="hint">Everything else (routes, SAT, colouring, factoring, breaking an invariant) is checked by contracts on chain and needs no machine.</p>
+        </section>
+      ) : null}
       <section className="panel stack tight">
-        <h2>Run your own</h2>
-        <p>Any machine with Node 22 can attest. Lean bounties also need <span className="mono">lean</span> on the path.</p>
-        <pre className="mono snippet">{`ATTESTOR_PRIVATE_KEY=0x… API_URL=${location.origin} ATTESTOR_NAME="My attestor" pnpm attestor`}</pre>
-        <p>Or fork the repository and set <span className="mono">ATTESTOR_PRIVATE_KEY</span> as a secret: the included GitHub Actions workflow runs an attestor for free on GitHub's machines.</p>
+        <h2>Run it</h2>
+        <p>The machine is one command on any computer with Node 22. It keeps its key in <span className="mono">apps/machine/.machine-key</span>. Lean bounties also need <span className="mono">lean</span> on the path.</p>
+        <pre className="mono snippet">{`API_URL=${location.origin} pnpm machine`}</pre>
       </section>
     </div>
   );

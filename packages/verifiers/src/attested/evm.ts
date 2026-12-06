@@ -34,7 +34,7 @@ export function hookChallenge(maxScore: string | null): Record<string, unknown> 
   };
 }
 
-/** Gas the reference BaselineFeeHook uses on the hook challenge in the attestors' EVM. Submissions must beat it. */
+/** Gas the reference BaselineFeeHook uses on the hook challenge in the verification machine's EVM. Submissions must beat it. */
 export const baselineHookGas = 31_458n;
 
 export const evmChallenge: AttestedVerifier<Params, Submission> = {
@@ -45,7 +45,7 @@ export const evmChallenge: AttestedVerifier<Params, Submission> = {
   title: "EVM code challenge",
   tagline: "Pass every case, then win on gas or size",
   description:
-    "Give calldata and the exact return data you expect. Solvers submit creation bytecode; each attestor deploys it in a fresh EVM, runs every case, and measures real gas used or deployed size. Any compiler, any language.",
+    "Give calldata and the exact return data you expect. Solvers submit creation bytecode; the verification machine deploys it in a fresh EVM, runs every case, and measures real gas used or deployed size. Any compiler, any language.",
   modes: ["best", "first"],
   scoreLabel: "gas or bytes",
   fields: [

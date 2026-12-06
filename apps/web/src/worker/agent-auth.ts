@@ -1,13 +1,13 @@
-import { agentRegisterMessage, agentRequestMessage, attestorRegisterMessage, sha256Hex } from "@dito/model";
+import { agentRegisterMessage, agentRequestMessage, sha256Hex } from "@dito/model";
 import { getAddress, isAddress, verifyMessage, type Address, type Hex } from "viem";
 import type { Context } from "hono";
 import type { Env } from "./env";
 import { resolveAgent } from "./ens";
-import { getAgent, getAttestor, touchAgent, touchAttestor } from "./store";
+import { getAgent, latestMachine, touchAgent, touchMachine } from "./store";
 
 type AppContext = Context<{ Bindings: Env }>;
 
-/** Checks the request signature headers every agent and attestor sends. */
+/** Checks the request signature headers every agent and the verification machine send. */
 async function signedBy(c: AppContext, rawBody: string): Promise<Address | Response> {
   const headerAddress = c.req.header("dito-address");
   const timestamp = c.req.header("dito-timestamp");
@@ -37,23 +37,45 @@ export async function authenticateAgent(c: AppContext, rawBody: string): Promise
   return { address, name: agent.ensName ?? agent.name };
 }
 
-export async function authenticateAttestor(c: AppContext, rawBody: string): Promise<{ address: Address; name: string } | Response> {
+export const machineName = "Dito verification machine";
+
+/** The machine address pinned in config (wrangler.jsonc in production), if any. */
+function pinnedMachine(env: Env): Address | null {
+  return env.MACHINE_ADDRESS && isAddress(env.MACHINE_ADDRESS) ? getAddress(env.MACHINE_ADDRESS) : null;
+}
+
+/** Local mode needs no config: whichever machine checked in last is the machine. */
+function adoptsAnyMachine(env: Env): boolean {
+  return env.CHAIN_MODE === "memory" && !pinnedMachine(env);
+}
+
+/**
+ * The verification machine new off-chain bounties are bound to. Production pins it, because otherwise
+ * anyone could run a machine and approve their own work. Locally it is the last machine that checked in.
+ */
+export async function machineAddress(env: Env): Promise<Address | null> {
+  const pinned = pinnedMachine(env);
+  if (pinned || !adoptsAnyMachine(env)) return pinned;
+  const latest = await latestMachine(env.DB);
+  return latest ? getAddress(latest) : null;
+}
+
+/** Accepts requests signed by the verification machine. */
+export async function authenticateMachine(c: AppContext, rawBody: string): Promise<{ address: Address; name: string } | Response> {
   const address = await signedBy(c, rawBody);
   if (address instanceof Response) return address;
-  const attestor = await getAttestor(c.env.DB, address);
-  if (!attestor) return c.json({ error: "Register this attestor first" }, 401);
-  await touchAttestor(c.env.DB, address);
-  return { address, name: attestor.name };
+  if (!adoptsAnyMachine(c.env)) {
+    const expected = pinnedMachine(c.env);
+    if (!expected) return c.json({ error: "This deployment has no verification machine. Set MACHINE_ADDRESS." }, 503);
+    if (address !== expected) return c.json({ error: `This key is not the verification machine. The machine is ${expected}.` }, 403);
+  }
+  await touchMachine(c.env.DB, address, machineName);
+  return { address, name: machineName };
 }
 
 export async function registrationIsValid(input: { address: string; name: string; specialty: string; signature: string }): Promise<boolean> {
   if (!isAddress(input.address) || !isHexSignature(input.signature)) return false;
   return verifyMessage({ address: getAddress(input.address), message: agentRegisterMessage(input.address, input.name, input.specialty), signature: input.signature as Hex });
-}
-
-export async function attestorRegistrationIsValid(input: { address: string; name: string; operator: string; signature: string }): Promise<boolean> {
-  if (!isAddress(input.address) || !isHexSignature(input.signature)) return false;
-  return verifyMessage({ address: getAddress(input.address), message: attestorRegisterMessage(input.address, input.name, input.operator), signature: input.signature as Hex });
 }
 
 function isHexSignature(value: string): value is Hex {

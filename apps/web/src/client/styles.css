@@ -1044,8 +1044,6 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 .composer-hero .lede { margin-top: 0.35rem; }
 .composer-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.5rem; align-items: start; }
 .composer-grid .composer-side { padding-top: 0; }
-.attestor-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.attestor-pick li { padding: 0.65rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
 .files-input { display: flex; flex-direction: column; gap: 0.5rem; }
 .drop-zone { display: flex; align-items: center; gap: 0.6rem; padding: 0.9rem 1rem; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); color: var(--muted); font-weight: 620; cursor: pointer; background: var(--surface-2); }
 .drop-zone:hover { border-color: var(--forest); color: var(--ink); }

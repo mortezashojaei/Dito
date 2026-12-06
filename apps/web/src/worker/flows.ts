@@ -35,7 +35,7 @@ export async function payeeFor(env: Env, agentAddress: Address, network: Network
 }
 
 
-/** An agent hands in work. Attested work waits for attestors; on-chain work is checked here only in local mode. */
+/** An agent hands in work. Off-chain work waits for the verification machine; on-chain work is checked here only in local mode. */
 export async function submitWork(env: Env, bounty: BountyRow, agent: { address: Address; name: string }, raw: unknown): Promise<FlowResult<SubmissionRow>> {
   if (bounty.status !== "open") return { ok: false, status: 409, error: "This bounty is closed." };
   if (Date.parse(bounty.deadline) <= Date.now()) return { ok: false, status: 409, error: "The deadline has passed." };
@@ -78,8 +78,7 @@ export async function submitWork(env: Env, bounty: BountyRow, agent: { address: 
       .bind((parsed.value as { txHash: string }).txHash.toLowerCase(), bounty.id, row.id)
       .run();
   }
-  await addEvent(env.DB, { bountyId: bounty.id, kind: "submitted", summary: `${agent.name} submitted work for the attestors.`, dedupe: `submitted:${row.id}` });
-  await dispatchAttestors(env, row.id);
+  await addEvent(env.DB, { bountyId: bounty.id, kind: "submitted", summary: `${agent.name} submitted work for the verification machine.`, dedupe: `submitted:${row.id}` });
   return { ok: true, value: row, status: 201 };
 }
 
@@ -145,11 +144,11 @@ async function applyOutcome(env: Env, bounty: BountyRow, submission: SubmissionR
   await addEvent(env.DB, { bountyId: bounty.id, kind: "accepted", summary: `${submission.agent_name} leads with a score of ${score}.`, txHash: outcome.txHash, dedupe: `best:${submission.id}` });
 }
 
-// Attestation ----------------------------------------------------------------------
+// Verdicts from the verification machine ----------------------------------------------------------------------
 
 export async function recordVerdict(
   env: Env,
-  attestor: { address: Address; name: string },
+  machine: { address: Address; name: string },
   input: { submissionId: string; pass: boolean; score: string | null; reason: string | null; signature: Hex | null },
 ): Promise<FlowResult<SubmissionRow>> {
   const submission = await getSubmission(env.DB, input.submissionId);
@@ -157,20 +156,20 @@ export async function recordVerdict(
   const bounty = await getBountyRow(env.DB, submission.bounty_id);
   if (!bounty || bounty.runtime !== "attested") return { ok: false, status: 404, error: "Bounty not found." };
   const set = decodeAttestorSpec(bounty.spec_hex as Hex);
-  if (!set.attestors.some((address) => getAddress(address) === attestor.address)) return { ok: false, status: 403, error: "This attestor is not in the bounty's set." };
+  if (!set.attestors.some((address) => getAddress(address) === machine.address)) return { ok: false, status: 403, error: "This key is not the verifier this bounty was funded with." };
 
   if (input.pass) {
     if (!input.signature || input.score == null || !/^\d+$/.test(input.score)) return { ok: false, status: 400, error: "A passing verdict needs a score and a signature." };
     const runtime = readNetwork(env, bounty.network);
     const signer = await verdictSigner(runtime.chainId, getAddress(bounty.verifier_address), { bountyId: bounty.bounty_key as Hex, submissionHash: submission.submission_hash as Hex, solver: getAddress(submission.payee), score: BigInt(input.score) }, input.signature);
-    if (signer !== attestor.address) return { ok: false, status: 400, error: "The signature does not match this verdict." };
+    if (signer !== machine.address) return { ok: false, status: 400, error: "The signature does not match this verdict." };
   }
-  await upsertVerdict(env.DB, { submissionId: submission.id, attestor: attestor.address, pass: input.pass, score: input.pass ? input.score : null, reason: input.reason?.slice(0, 500) ?? null, signature: input.pass ? input.signature : null });
+  await upsertVerdict(env.DB, { submissionId: submission.id, attestor: machine.address, pass: input.pass, score: input.pass ? input.score : null, reason: input.reason?.slice(0, 500) ?? null, signature: input.pass ? input.signature : null });
   await addEvent(env.DB, {
     bountyId: bounty.id,
     kind: "verdict",
-    summary: `${attestor.name} ${input.pass ? `accepted ${submission.agent_name}'s work (score ${input.score})` : `rejected ${submission.agent_name}'s work${input.reason ? `: ${input.reason.slice(0, 120)}` : ""}`}.`,
-    dedupe: `verdict:${submission.id}:${attestor.address}:${input.pass}`,
+    summary: `${machine.name} ${input.pass ? `accepted ${submission.agent_name}'s work (score ${input.score})` : `rejected ${submission.agent_name}'s work${input.reason ? `: ${input.reason.slice(0, 120)}` : ""}`}.`,
+    dedupe: `verdict:${submission.id}:${machine.address}:${input.pass}`,
   });
   if (submission.status === "pending") await tally(env, bounty, submission, set.attestors.length, set.threshold);
   return { ok: true, value: (await getSubmission(env.DB, submission.id))! };
@@ -187,7 +186,7 @@ async function tally(env: Env, bounty: BountyRow, submission: SubmissionRow, mem
   }
   const failures = verdicts.filter((verdict) => verdict.pass === 0);
   if (failures.length > members - threshold) {
-    await updateSubmission(env.DB, submission.id, { status: "rejected", reason: failures[0]?.reason ?? "The attestors rejected this work." });
+    await updateSubmission(env.DB, submission.id, { status: "rejected", reason: failures[0]?.reason ?? "The verification machine rejected this work." });
   }
 }
 
@@ -215,7 +214,7 @@ async function acceptAttested(env: Env, bounty: BountyRow, submission: Submissio
     for (const entry of signatures) {
       const signer = await verdictSigner(runtime.chainId, getAddress(fresh.verifier_address), { bountyId: fresh.bounty_key as Hex, submissionHash: submission.submission_hash as Hex, solver: getAddress(submission.payee), score }, entry.signature as Hex);
       if (signer !== getAddress(entry.attestor)) {
-        await updateSubmission(env.DB, submission.id, { status: "rejected", reason: "An attestor signature did not verify." });
+        await updateSubmission(env.DB, submission.id, { status: "rejected", reason: "The machine's signature did not verify." });
         return;
       }
     }
@@ -230,8 +229,8 @@ async function acceptAttested(env: Env, bounty: BountyRow, submission: Submissio
     console.error(error);
   }
   if (!txHash) {
-    await updateSubmission(env.DB, submission.id, { status: "accepted", score: score.toString(), reason: "Attested. Anyone can relay the proof to the escrow." });
-    await addEvent(env.DB, { bountyId: fresh.id, kind: "accepted", summary: `Attestors agreed on ${submission.agent_name}'s work. The proof is ready to relay.`, dedupe: `attested:${submission.id}` });
+    await updateSubmission(env.DB, submission.id, { status: "accepted", score: score.toString(), reason: "Signed by the verification machine. Anyone can relay the proof to the escrow." });
+    await addEvent(env.DB, { bountyId: fresh.id, kind: "accepted", summary: `The verification machine accepted ${submission.agent_name}'s work. The proof is ready to relay.`, dedupe: `attested:${submission.id}` });
     return;
   }
   await applyOutcome(env, fresh, submission, score, { kind: "pending", txHash });
@@ -240,12 +239,12 @@ async function acceptAttested(env: Env, bounty: BountyRow, submission: Submissio
 /** The proof anyone can send to the escrow for an attested submission. */
 export async function attestedProof(env: Env, submissionId: string): Promise<FlowResult<{ spec: Hex; proof: Hex; solver: Address; bountyKey: Hex; escrow: string }>> {
   const submission = await getSubmission(env.DB, submissionId);
-  if (!submission?.score) return { ok: false, status: 404, error: "No attested proof for this submission." };
+  if (!submission?.score) return { ok: false, status: 404, error: "No signed proof for this submission yet." };
   const bounty = await getBountyRow(env.DB, submission.bounty_id);
   if (!bounty) return { ok: false, status: 404, error: "Bounty not found." };
   const set = decodeAttestorSpec(bounty.spec_hex as Hex);
   const signatures = (await signedVerdicts(env.DB, submission.id)).filter((entry) => entry.score === submission.score);
-  if (signatures.length < set.threshold) return { ok: false, status: 409, error: "Not enough attestors have signed yet." };
+  if (signatures.length < set.threshold) return { ok: false, status: 409, error: "The verification machine has not signed this yet." };
   const proof = encodeAttestorProof({
     submissionHash: submission.submission_hash as Hex,
     score: BigInt(submission.score),
@@ -338,26 +337,6 @@ export async function runScheduled(env: Env): Promise<void> {
     } catch (error) {
       console.error(error);
     }
-  }
-}
-
-/** Wakes the GitHub Actions attestor so it checks new work within a minute instead of on its schedule. */
-export async function dispatchAttestors(env: Env, submissionId: string): Promise<void> {
-  if (!env.GITHUB_DISPATCH_TOKEN || !env.GITHUB_REPOSITORY) return;
-  try {
-    await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/dispatches`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${env.GITHUB_DISPATCH_TOKEN}`,
-        accept: "application/vnd.github+json",
-        "content-type": "application/json",
-        "user-agent": "dito-worker",
-      },
-      body: JSON.stringify({ event_type: "dito-submission", client_payload: { submissionId } }),
-      signal: AbortSignal.timeout(4000),
-    });
-  } catch (error) {
-    console.error(error);
   }
 }
 

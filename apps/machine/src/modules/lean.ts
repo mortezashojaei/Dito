@@ -41,7 +41,7 @@ export const checkLean: Module = async (item, context) => {
     const file = join(dir, "Target.lean");
     await writeFile(file, leanSource(params.value.statement, submission.value.proof));
     const result = await run(context.leanBin, file, 120_000);
-    if (result.missing) return { abstain: "Lean is not installed on this attestor." };
+    if (result.missing) return { abstain: "Lean is not installed on this machine." };
     if (result.code !== 0) return { ok: false, reason: `Lean rejected the proof: ${result.output.trim().split("\n").slice(0, 3).join(" ").slice(0, 300)}` };
     const axioms = axiomsUsed(result.output);
     if (!axioms) return { ok: false, reason: "Could not read which axioms the proof uses." };

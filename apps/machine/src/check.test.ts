@@ -5,7 +5,7 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 import { keccak256, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
-import { judge } from "./attest";
+import { judge } from "./check";
 import { axiomsUsed } from "./modules/lean";
 import type { ModuleContext, WorkItem } from "./types";
 
@@ -123,7 +123,7 @@ describe("community WASM", () => {
 describe("lean", () => {
   it("abstains without a Lean install", async () => {
     const result = await judge(item("dito:lean4-core@1", { statement: "1 + 1 = 2" }, { proof: "rfl" }), context, me);
-    expect(result).toEqual({ abstain: "Lean is not installed on this attestor." });
+    expect(result).toEqual({ abstain: "Lean is not installed on this machine." });
   });
 
   it("reads the axioms Lean reports", () => {

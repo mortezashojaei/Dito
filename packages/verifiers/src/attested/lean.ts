@@ -48,7 +48,7 @@ export function leanViolation(text: string): string | null {
   return null;
 }
 
-/** The exact file every attestor checks. */
+/** The exact file the verification machine checks. */
 export function leanSource(statement: string, proof: string): string {
   return `theorem dito_target : ${statement} := ${proof}\n\n#print axioms dito_target\n`;
 }
@@ -63,7 +63,7 @@ export const lean: AttestedVerifier<Params, Submission> = {
   title: "Prove a theorem",
   tagline: "A Lean 4 proof the kernel accepts",
   description:
-    "State a theorem in Lean 4. Solvers send a proof term or tactic block. Each attestor compiles exactly `theorem dito_target : <statement> := <proof>` with Lean's core library, then checks the proof uses only the standard axioms. The requester does not need to know a proof exists.",
+    "State a theorem in Lean 4. Solvers send a proof term or tactic block. The verification machine compiles exactly `theorem dito_target : <statement> := <proof>` with Lean's core library, then checks the proof uses only the standard axioms. The requester does not need to know a proof exists.",
   modes: ["first"],
   scoreLabel: "none",
   fields: [

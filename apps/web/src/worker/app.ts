@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { createAgentRoutes } from "./agents";
-import { createAttestorRoutes } from "./attestors";
 import { createBlobRoutes, createBountyRoutes, submissionProof } from "./bounties";
 import { publicConfig } from "./chains";
 import type { Env } from "./env";
+import { createMachineRoutes } from "./machine";
 import { createVerifierRoutes } from "./verifiers";
 
 export function createApp(): Hono<{ Bindings: Env }> {
@@ -21,7 +21,7 @@ export function createApp(): Hono<{ Bindings: Env }> {
   app.route("/api/verifiers", createVerifierRoutes());
   app.route("/api/bounties", createBountyRoutes());
   app.route("/api/blobs", createBlobRoutes());
-  app.route("/api/attestors", createAttestorRoutes());
+  app.route("/api/machine", createMachineRoutes());
   app.route("/api/agents", createAgentRoutes());
   app.get("/api/submissions/:id/proof", submissionProof);
   app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));

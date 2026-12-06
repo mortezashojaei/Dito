@@ -1,8 +1,8 @@
 {
-  "name": "@dito/attestor",
+  "name": "@dito/machine",
   "private": true,
   "type": "module",
-  "description": "An independent Dito attestor: re-runs verifier modules and signs verdicts.",
+  "description": "The Dito verification machine: runs off-chain verifiers and signs the verdicts the escrow accepts.",
   "scripts": {
     "start": "tsx src/cli.ts",
     "test": "vitest run",
