@@ -263,7 +263,7 @@ export async function syncBounty(env: Env, bounty: BountyRow, txHash?: Hex): Pro
     const result = await escrowEvents(runtime, txHash);
     for (const event of result.events) {
       if (event.eventName === "Accepted" && event.args.bountyId.toLowerCase() === bounty.bounty_key.toLowerCase()) {
-        await addEvent(env.DB, { bountyId: bounty.id, kind: "accepted", summary: `${shortAddress(event.args.solver)} leads with a score of ${event.args.score}.`, txHash, dedupe: `chain-accepted:${txHash}` });
+        await addEvent(env.DB, { bountyId: bounty.id, kind: "accepted", summary: `${await solverLabel(env, event.args.solver)} leads with a score of ${event.args.score}.`, txHash, dedupe: `chain-accepted:${txHash}` });
       }
       if (event.eventName === "Committed" && event.args.bountyId.toLowerCase() === bounty.bounty_key.toLowerCase()) {
         await addEvent(env.DB, { bountyId: bounty.id, kind: "submitted", summary: `A solver committed to a proof.`, txHash, dedupe: `chain-commit:${txHash}` });
@@ -278,12 +278,18 @@ export async function syncBounty(env: Env, bounty: BountyRow, txHash?: Hex): Pro
   if (chain.status === "paid" && bounty.status !== "paid") {
     await updateBounty(env.DB, bounty.id, { status: "paid", settle_tx: bounty.settle_tx ?? txHash ?? null });
     if (bounty.best_submission_id) await updateSubmission(env.DB, bounty.best_submission_id, { status: "paid" });
-    await addEvent(env.DB, { bountyId: bounty.id, kind: "paid", summary: `Escrow paid ${chain.bestSolver ? shortAddress(chain.bestSolver) : "the solver"}.`, txHash: bounty.settle_tx ?? txHash ?? null, dedupe: `paid:${bounty.id}` });
+    await addEvent(env.DB, { bountyId: bounty.id, kind: "paid", summary: `Escrow paid ${chain.bestSolver ? await solverLabel(env, chain.bestSolver) : "the solver"}.`, txHash: bounty.settle_tx ?? txHash ?? null, dedupe: `paid:${bounty.id}` });
   }
   if (chain.status === "refunded" && bounty.status !== "refunded") {
     await updateBounty(env.DB, bounty.id, { status: "refunded", settle_tx: txHash ?? bounty.settle_tx });
     await addEvent(env.DB, { bountyId: bounty.id, kind: "refunded", summary: "The reward went back to the requester.", txHash: txHash ?? null, dedupe: `refunded:${bounty.id}` });
   }
+}
+
+/** A solver's ENS name when it is a known agent, otherwise its short address. */
+async function solverLabel(env: Env, address: string): Promise<string> {
+  const agent = await getAgent(env.DB, getAddress(address)).catch(() => null);
+  return agent?.ensName ?? agent?.name ?? shortAddress(address);
 }
 
 export async function closeLocally(env: Env, bounty: BountyRow, action: "finalize" | "refund"): Promise<FlowResult<null>> {
