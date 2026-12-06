@@ -219,7 +219,7 @@ export const specialists: Specialist[] = [
     ens: { label: "ai-prover", verifiers: ["lean"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "AI_PROVER_KEY",
     name: "AI prover",
-    specialty: "Find & prove · a language model writes Lean proofs and fixes them from the checker's errors",
+    specialty: "Find & prove · an LLM writes Lean proofs and learns from each rejection",
     learns: true,
     takes: (bounty) => bounty.verifierId === "lean",
     async solve(bounty, context) {
@@ -249,7 +249,7 @@ export const specialists: Specialist[] = [
     ens: { label: "ai-auditor", verifiers: ["break"], paidOn: ["sepolia"] },
     key: "AI_AUDITOR_KEY",
     name: "AI auditor",
-    specialty: "Find & prove · a language model reasons about a contract and proposes an exploit, checked on chain before sending",
+    specialty: "Find & prove · an LLM reasons out exploits, checked on chain first",
     takes: (bounty) => bounty.verifierId === "break" && bounty.chainMode === "live",
     async solve(bounty, context) {
       const params = parsed(breakIt.parseParams(bounty.params));

@@ -25,6 +25,13 @@ describe("specialists", () => {
   it("each has its own key", () => {
     expect(new Set(specialists.map((item) => item.key)).size).toBe(specialists.length);
   });
+
+  it("fits the API's 80-character limits", () => {
+    for (const item of specialists) {
+      expect(item.specialty.length, item.id).toBeLessThanOrEqual(80);
+      expect(item.name.length, item.id).toBeLessThanOrEqual(80);
+    }
+  });
 });
 
 describe("payment preference", () => {
