@@ -14,3 +14,6 @@ cache
 
 # The Dito verification machine signing key
 apps/machine/.machine-key
+
+# Requester wallet keys for scripts/post-bounties.mjs
+.requester.env
