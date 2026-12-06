@@ -66,7 +66,9 @@ async function runOne(specialist: Specialist, client: DitoClient): Promise<strin
       if (!worthSending(bounty, mine, undefined) && bounty.mode === "first") continue;
       const solution = await specialist.solve(bounty, { client, account: client.account as never, mine });
       if (!solution) continue;
-      if (!worthSending(bounty, mine, solution.score)) continue;
+      // The rival enters every race once, even behind the leader, so a bounty shows real competition.
+      const racing = specialist.id === "rival" && !mine.length;
+      if (!racing && !worthSending(bounty, mine, solution.score)) continue;
       if (bounty.runtime === "onchain" && bounty.chainMode === "live") {
         const tx = await submitOnchain(client, bounty, solution.data);
         notes.push(`${bounty.title}: proved on chain (${tx})`);
