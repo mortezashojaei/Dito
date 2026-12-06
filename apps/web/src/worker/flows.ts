@@ -302,6 +302,23 @@ export async function closeLocally(env: Env, bounty: BountyRow, action: "finaliz
 
 /** Runs every minute: confirms relays, follows the escrow, and finalizes closed best-score bounties. */
 export async function runScheduled(env: Env): Promise<void> {
+  // Signed proofs whose first relay failed (no relayer yet, RPC hiccup, gas): try again every run.
+  const { results: unsent } = await env.DB.prepare("SELECT * FROM submissions WHERE status = 'accepted' AND relay_tx IS NULL AND score IS NOT NULL LIMIT 10").all<SubmissionRow>();
+  for (const submission of unsent) {
+    const bounty = await getBountyRow(env.DB, submission.bounty_id);
+    if (!bounty || bounty.chain_mode === "memory" || bounty.status !== "open" || bounty.runtime !== "attested") continue;
+    const proof = await attestedProof(env, submission.id);
+    if (!proof.ok) continue;
+    try {
+      const txHash = await relaySubmit(readNetwork(env, bounty.network), bounty, proof.value.solver, proof.value.proof);
+      if (txHash) await applyOutcome(env, bounty, submission, BigInt(submission.score!), { kind: "pending", txHash });
+    } catch (error) {
+      console.error(error);
+      const message = error instanceof Error ? (error as { shortMessage?: string }).shortMessage ?? error.message : "unknown error";
+      await updateSubmission(env.DB, submission.id, { reason: `Signed by the verification machine. Relaying failed, retrying: ${message.slice(0, 200)}` });
+    }
+  }
+
   const { results: relays } = await env.DB.prepare("SELECT * FROM submissions WHERE status = 'accepted' AND relay_tx IS NOT NULL LIMIT 20").all<SubmissionRow>();
   for (const submission of relays) {
     try {
