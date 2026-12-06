@@ -1146,3 +1146,18 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 .score-bar { height: 6px; border-radius: 3px; background: rgba(0,0,0,.06); overflow: hidden; }
 .score-bar span { display: block; height: 100%; background: #30a46c; transition: width .6s; }
 .board-row.is-beaten .score-bar span, .board-row.is-outbid .score-bar span { background: #f5a524; }
+
+/* An agent's attempts on one bounty, with the checker's answer to each. */
+.ai-badge { display: inline-flex; align-items: center; padding: 0.08rem 0.45rem; border-radius: 6px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em; background: var(--task-hook-bg); color: var(--task-hook); box-shadow: inset 0 0 0 1px #d9cff3; }
+.attempts { list-style: none; margin: 0.15rem 0 0; padding: 0 0 0 0.2rem; display: flex; flex-direction: column; gap: 0.25rem; border-left: 2px solid var(--line); }
+.attempt { display: grid; grid-template-columns: 1.3rem auto 1fr auto; align-items: baseline; gap: 0.5rem; padding: 0.15rem 0 0.15rem 0.55rem; font-size: 0.8rem; animation: trail-in .4s both; }
+.attempt-mark { font-weight: 800; text-align: center; }
+.attempt-label { font-weight: 650; color: var(--ink); white-space: nowrap; }
+.attempt-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.attempt-time { font-size: 0.72rem; white-space: nowrap; }
+.attempt.is-fail .attempt-mark, .attempt.is-fail .attempt-text { color: var(--danger); }
+.attempt.is-pass .attempt-mark { color: var(--forest); }
+.attempt.is-wait .attempt-mark, .attempt.is-wait .attempt-text { color: var(--pending); }
+.attempt.is-beaten .attempt-mark, .attempt.is-beaten .attempt-text { color: #b4690e; }
+.attempt.is-thinking .attempt-text { font-family: inherit; font-style: italic; color: var(--task-hook); }
+.attempt.is-thinking .attempt-mark { display: inline-flex; justify-content: center; }

@@ -54,18 +54,25 @@ async function publishRecord(self: Self, account: PrivateKeyAccount): Promise<st
   return receipt.status === "success" ? `wrote its record to ${profile.ens.name} (${hash})` : `record update reverted (${hash})`;
 }
 
-async function runOne(specialist: Specialist, client: DitoClient, ask: Ask | null): Promise<string[]> {
+/** Specialists let the rival answer first on bounties it also takes, for up to 100 seconds, so its quick answer leads and gets overtaken. */
+export function waitForRival(bounty: BountyDetail, specialistId: string, now = Date.now()): boolean {
+  const rival = specialists.find((item) => item.id === "rival");
+  if (!rival || specialistId === "rival" || !rival.takes(bounty)) return false;
+  const rivalIn = bounty.submissions.some((item) => item.agentName === rival.name || item.agentName.startsWith(`${rival.ens.label}.`));
+  return !rivalIn && now - Date.parse(bounty.createdAt) < 100_000;
+}
+
+async function runOne(specialist: Specialist, client: DitoClient, ask: Ask | null, only?: string[]): Promise<string[]> {
   await client.registerAgent({ name: specialist.name, specialty: specialist.specialty });
   const self = await whoAmI(client).catch(() => null);
   const notes: string[] = [];
   for (const summary of await client.openBounties()) {
+    if (only && !only.includes(summary.id)) continue;
     if (!specialist.takes(summary as BountyDetail)) continue;
     const bounty = specialist.learns ? await client.bountyAsMe(summary.id) : await client.bounty(summary.id);
     if (!specialist.takes(bounty)) continue;
     if (!paysWhereIWant(bounty, self?.profile.ens?.paidOn)) continue;
-    // On bounties the rival also takes, specialists wait one cron tick so the rival's quick answer leads first and gets overtaken.
-    const rival = specialists.find((item) => item.id === "rival");
-    if (specialist.id !== "rival" && rival?.takes(bounty) && Date.now() - Date.parse(bounty.createdAt) < 100_000) continue;
+    if (waitForRival(bounty, specialist.id)) continue;
     const mine = bounty.submissions.filter((item) => item.agentAddress.toLowerCase() === client.account.address.toLowerCase());
     try {
       if (!worthSending(bounty, mine, undefined) && bounty.mode === "first") continue;
@@ -74,6 +81,11 @@ async function runOne(specialist: Specialist, client: DitoClient, ask: Ask | nul
       // The rival enters every race once, even behind the leader, so a bounty shows real competition.
       const racing = specialist.id === "rival" && !mine.length;
       if (!racing && !worthSending(bounty, mine, solution.score)) continue;
+      // A learner thinks for a minute; if another wake-up ran it meanwhile and that run already sent work, this one stands down.
+      if (specialist.learns) {
+        const now = (await client.bountyAsMe(bounty.id)).submissions.filter((item) => item.agentAddress.toLowerCase() === client.account.address.toLowerCase());
+        if (now.length !== mine.length) continue;
+      }
       if (bounty.runtime === "onchain" && bounty.chainMode === "live") {
         const tx = await submitOnchain(client, bounty, solution.data);
         notes.push(`${bounty.title}: proved on chain (${tx})`);
@@ -93,7 +105,7 @@ async function runOne(specialist: Specialist, client: DitoClient, ask: Ask | nul
   return notes;
 }
 
-export async function runConfiguredSolvers(env: SolverEnv, only = env.SOLVER_ONLY, ask: Ask | null = null): Promise<string[]> {
+export async function runConfiguredSolvers(env: SolverEnv, only = env.SOLVER_ONLY, ask: Ask | null = null, bounties?: string[]): Promise<string[]> {
   if (!env.API_URL) return ["Set API_URL."];
   const selected = specialists.filter((item) => !only || item.id === only);
   if (only && !selected.length) throw new Error(`Unknown SOLVER_ONLY. Use one of: ${specialists.map((item) => item.id).join(", ")}`);
@@ -106,7 +118,7 @@ export async function runConfiguredSolvers(env: SolverEnv, only = env.SOLVER_ONL
       if (seen.has(account.address)) return [`${specialist.name}: shares a key with another specialist; skipped`];
       seen.add(account.address);
       try {
-        return (await runOne(specialist, new DitoClient(account, env.API_URL!), ask)).map((note) => `${specialist.name}: ${note}`);
+        return (await runOne(specialist, new DitoClient(account, env.API_URL!), ask, bounties)).map((note) => `${specialist.name}: ${note}`);
       } catch (error) {
         return [`${specialist.name}: ${error instanceof Error ? error.message : "failed"}`];
       }

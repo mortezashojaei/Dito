@@ -10,6 +10,7 @@ import { readNetwork } from "./chains";
 import type { Env } from "./env";
 import { confirmLiveFunding, memoryFund } from "./escrow";
 import { attestedProof, closeLocally, submitWork, syncBounty } from "./flows";
+import { wakeAgents } from "./wake";
 import { createOwnerToken, hashesMatch, hashOwnerToken } from "./owner-token";
 import {
   addEvent,
@@ -267,6 +268,7 @@ async function confirm(c: AppContext): Promise<Response> {
     txHash: funding.txHash,
     dedupe: `funded:${record.row.id}`,
   });
+  wakeAgents(c, record.row.id);
   return c.json({ bounty: await describe(c, (await getBountyRow(c.env.DB, record.row.id))!) }, 201);
 }
 
@@ -285,6 +287,7 @@ async function submit(c: AppContext): Promise<Response> {
   }
   const result = await submitWork(c.env, bounty, agent, json.data);
   if (!result.ok) return c.json({ error: result.error, fields: result.fields }, result.status as 400);
+  wakeAgents(c, bounty.id);
   const [view] = await submissionViews(c.env.DB, [result.value]);
   return c.json({ submission: view }, (result.status ?? 201) as 201);
 }

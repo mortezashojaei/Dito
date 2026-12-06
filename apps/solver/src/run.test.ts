@@ -1,6 +1,6 @@
 import type { BountyDetail } from "@dito/model";
 import { describe, expect, it } from "vitest";
-import { worthSending } from "./run";
+import { waitForRival, worthSending } from "./run";
 import { specialists } from "./specialists";
 
 const bounty = (overrides: Partial<BountyDetail>): BountyDetail =>
@@ -42,5 +42,20 @@ describe("payment preference", () => {
     expect(paysWhereIWant({ network: "hedera-testnet", chainMode: "live" }, hedera)).toBe(true);
     expect(paysWhereIWant({ network: "sepolia", chainMode: "memory" }, hedera)).toBe(true);
     expect(paysWhereIWant({ network: "sepolia", chainMode: "live" }, [])).toBe(true);
+  });
+});
+
+describe("racing the rival", () => {
+  const lean = (submissions: Array<{ agentName: string }>, age: number) =>
+    bounty({ verifierId: "lean", createdAt: new Date(Date.now() - age).toISOString(), submissions: submissions as never });
+
+  it("lets the rival answer first, then stops waiting once it has", () => {
+    expect(waitForRival(lean([], 10_000), "prover")).toBe(true);
+    expect(waitForRival(lean([{ agentName: "rival.dito.eth" }], 10_000), "prover")).toBe(false);
+    expect(waitForRival(lean([], 10_000), "rival")).toBe(false);
+  });
+
+  it("stops waiting after 100 seconds", () => {
+    expect(waitForRival(lean([], 120_000), "ai-prover")).toBe(false);
   });
 });

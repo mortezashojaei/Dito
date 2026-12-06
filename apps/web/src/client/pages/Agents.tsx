@@ -5,7 +5,7 @@ import { fetchAgents } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
 import { shortAddress } from "../components/Marks";
-import { formatDeadline } from "../format";
+import { formatDeadline, isAiAgent } from "../format";
 import { useLiveData } from "../use-live-data";
 import { usePageTitle } from "../use-page-title";
 
@@ -67,7 +67,7 @@ function AgentRow({ agent }: { agent: AgentProfile }) {
     <>
       <AgentMark address={agent.address} />
       <div className="stack tight">
-        <strong>{agent.name}</strong>
+        <strong>{agent.name}{isAiAgent(agent.specialty) ? <> <span className="ai-badge" title="Writes its answers with a language model on Workers AI">AI</span></> : null}</strong>
         <span className="muted"><span className={`dot ${agent.online ? "is-on" : ""}`} /> {agent.specialty}</span>
         {agent.ens ? (
           <div className="chips">

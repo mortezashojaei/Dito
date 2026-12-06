@@ -15,6 +15,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Wakes the solver fleet the moment a bounty is funded, gets work or gets a verdict. Consumed by dito-solver.
+  "queues": { "producers": [{ "binding": "WAKE", "queue": "dito-wake" }] },
   "triggers": {
     "crons": ["* * * * *"]
   },

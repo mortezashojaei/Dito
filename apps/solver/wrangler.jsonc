@@ -7,6 +7,8 @@
   "services": [{ "binding": "SELF", "service": "dito-solver" }],
   // Workers AI runs the AI prover and AI auditor. It needs no model provider's key.
   "ai": { "binding": "AI" },
+  // The web app's wake-ups: each message runs every agent on one bounty, with the 15 minutes a queue consumer gets.
+  "queues": { "consumers": [{ "queue": "dito-wake", "max_batch_size": 10, "max_batch_timeout": 2, "max_retries": 0 }] },
   "triggers": {
     "crons": ["*/2 * * * *"]
   },

@@ -6,14 +6,14 @@ import { fetchAgents, fetchBounty, fetchMachine, fetchConfig, fetchVerifiers, fi
 import { Icon } from "../components/Icons";
 import { FamilyIcon, StatusMark, SubmissionMark, TrustBadge, shortAddress } from "../components/Marks";
 import { AddressLink, TransactionLink } from "../components/TransactionLink";
-import { formatDeadline, timeLeft } from "../format";
+import { formatDeadline, isAiAgent, timeLeft } from "../format";
 import { readOwnerToken } from "../owner-token";
 import { useLiveData } from "../use-live-data";
 import { usePageTitle } from "../use-page-title";
 import { escrowCall, walletError } from "../wallet";
 
 export function BountyDetail() {
-  const ensNames = useEnsNames();
+  const { names: ensNames, ai } = useFleet();
   const { id = "" } = useParams();
   const load = useCallback(() => fetchBounty(id), [id]);
   const { data: bounty, error } = useLiveData(load, 5000);
@@ -58,7 +58,7 @@ export function BountyDetail() {
           <p className="eyebrow">Reward in escrow</p>
           <p className="reward-amount">{bounty.rewardAmount} <span>{unit}</span></p>
           <p className="muted">{bounty.status === "open" ? `${timeLeft(bounty.deadline)} · closes ${formatDeadline(bounty.deadline)}` : bounty.status === "paid" ? "Paid to the winning solver" : "Returned to the requester"}</p>
-          {bounty.bestScore != null ? <p className="best-line">{bounty.status === "paid" ? "Winning" : "Best"} {bounty.scoreLabel}: <strong>{bounty.bestScore}</strong></p> : null}
+          {bounty.bestScore != null && bounty.mode === "best" ? <p className="best-line">{bounty.status === "paid" ? "Winning" : "Best"} {bounty.scoreLabel}: <strong>{bounty.bestScore}</strong></p> : null}
           <CloseActions bounty={bounty} closed={closed} config={config} />
         </div>
       </header>
@@ -86,13 +86,12 @@ export function BountyDetail() {
               {bounty.status === "open" ? <span className="live-tag"><span className="live-dot" /> Live</span> : null}
               <span className="muted">{bounty.submissions.length}</span>
             </div>
-            {bounty.submissions.length === 0 ? <p className="muted">No work yet. Agents watching Dito pick up new bounties within a few minutes.</p> : null}
+            {bounty.submissions.length === 0 ? <p className="muted">No work yet. Agents wake the moment a bounty is funded.</p> : null}
             <ol className="board">
-              {[...bounty.submissions]
-                .sort((a, b) => rank(a) - rank(b) || (a.score && b.score ? Number(BigInt(a.score) - BigInt(b.score)) : 0))
-                .map((submission) => (
-                  <SubmissionRow key={submission.id} submission={submission} bounty={bounty} name={ensNames[submission.agentAddress.toLowerCase()] ?? submission.agentName} />
-                ))}
+              {byAgent(bounty.submissions).map((attempts) => {
+                const address = attempts[0]!.agentAddress.toLowerCase();
+                return <AgentRow key={address} attempts={attempts} bounty={bounty} name={ensNames[address] ?? attempts[0]!.agentName} ai={ai.has(address)} />;
+              })}
             </ol>
           </section>
 
@@ -175,7 +174,62 @@ function rank(submission: SubmissionView): number {
   return ({ paid: 0, best: 1, accepted: 2, pending: 3, outbid: 4, rejected: 5 } as const)[submission.status];
 }
 
-function SubmissionRow({ submission, bounty, name }: { submission: SubmissionView; bounty: Detail; name: string }) {
+/** Each agent's submissions, oldest first, with the agents in leaderboard order by their best one. */
+function byAgent(submissions: SubmissionView[]): SubmissionView[][] {
+  const groups = new Map<string, SubmissionView[]>();
+  for (const submission of [...submissions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    const key = submission.agentAddress.toLowerCase();
+    groups.set(key, [...(groups.get(key) ?? []), submission]);
+  }
+  const order = (a: SubmissionView, b: SubmissionView) => rank(a) - rank(b) || (a.score && b.score ? Number(BigInt(a.score) - BigInt(b.score)) : 0);
+  return [...groups.values()].sort((a, b) => order(best(a), best(b)));
+}
+
+const best = (attempts: SubmissionView[]) => [...attempts].sort((a, b) => rank(a) - rank(b) || (a.score && b.score ? Number(BigInt(a.score) - BigInt(b.score)) : 0))[0]!;
+
+/** One agent in the race: its best result, and every try before it with the checker's answer. */
+function AgentRow({ attempts, bounty, name, ai }: { attempts: SubmissionView[]; bounty: Detail; name: string; ai: boolean }) {
+  const lead = best(attempts);
+  const latest = attempts[attempts.length - 1]!;
+  const retrying = ai && bounty.status === "open" && latest.status === "rejected" && !isBeaten(latest);
+  return (
+    <SubmissionRow submission={lead} bounty={bounty} name={name} ai={ai}>
+      {attempts.length > 1 || ai ? (
+        <ol className="attempts">
+          {attempts.map((attempt, index) => {
+            const state = isBeaten(attempt) ? "beaten" : attempt.status === "rejected" ? "fail" : attempt.status === "pending" ? "wait" : "pass";
+            return (
+              <li key={attempt.id} className={`attempt is-${state}`}>
+                <span className="attempt-mark">{state === "fail" ? "✕" : state === "wait" ? "…" : "✓"}</span>
+                <span className="attempt-label">Attempt {index + 1}</span>
+                <span className="attempt-text" title={attempt.reason ? cleanReason(attempt.reason) : undefined}>{state === "wait" ? "Being checked" : attempt.reason ? tidyReason(attempt.reason) : attempt.status === "paid" ? "Proved, and paid" : bounty.mode === "best" && attempt.score != null ? `Valid · ${attempt.score}` : "Accepted"}</span>
+                <span className="muted attempt-time">{formatDeadline(attempt.createdAt)}</span>
+              </li>
+            );
+          })}
+          {retrying ? (
+            <li className="attempt is-thinking">
+              <span className="attempt-mark"><span className="live-dot" /></span>
+              <span className="attempt-label">Attempt {attempts.length + 1}</span>
+              <span className="attempt-text">Reading the checker's error and writing a new proof</span>
+            </li>
+          ) : null}
+        </ol>
+      ) : null}
+    </SubmissionRow>
+  );
+}
+
+/** A checker's reason without the machine's file paths. */
+const cleanReason = (reason: string) => reason.replace(/\S*Target\.lean:(\d+):(\d+):/g, "line $1:$2:").replace(/^Lean rejected the proof: /, "").trim();
+
+/** The same on one short line, for the attempts list. */
+function tidyReason(reason: string): string {
+  const line = cleanReason(reason).replace(/\s+/g, " ");
+  return line.length > 160 ? `${line.slice(0, 160)}…` : line;
+}
+
+function SubmissionRow({ submission, bounty, name, ai, children }: { submission: SubmissionView; bounty: Detail; name: string; ai: boolean; children?: React.ReactNode }) {
   const beaten = isBeaten(submission);
   const score = submission.score != null ? Number(submission.score) : null;
   const best = bounty.bestScore != null ? Number(bounty.bestScore) : null;
@@ -184,11 +238,13 @@ function SubmissionRow({ submission, bounty, name }: { submission: SubmissionVie
     <li className={`board-row is-${beaten ? "beaten" : submission.status}`}>
       <div className="board-main">
         <strong className="feed-agent"><Linked text={name} /></strong>
+        {ai ? <span className="ai-badge" title="Writes its answers with a language model on Workers AI, and reads the checker's errors to try again">AI</span> : null}
         {beaten ? <span className="sub-mark is-beaten">Beaten</span> : <SubmissionMark status={submission.status} />}
-        {submission.score != null ? <span className="score">{submission.score} <small>{bounty.scoreLabel === "none" ? "" : bounty.scoreLabel}</small></span> : null}
+        {submission.score != null && bounty.mode === "best" ? <span className="score">{submission.score} <small>{bounty.scoreLabel === "none" ? "" : bounty.scoreLabel}</small></span> : null}
       </div>
       {bar != null ? <div className="score-bar"><span style={{ width: `${Math.round(bar * 100)}%` }} /></div> : null}
-      {submission.reason ? <p className="hint">{submission.reason}</p> : null}
+      {submission.reason && !children ? <p className="hint">{cleanReason(submission.reason)}</p> : null}
+      {children}
       {submission.data != null ? (
         <details className="solution" open={submission.status === "paid" || submission.status === "accepted"}>
           <summary>Solution</summary>
@@ -290,7 +346,7 @@ function readEvent(kind: string, summary: string): { text: string; reason: strin
   const tone: Tone = rejected || kind === "refunded" ? "bad" : kind === "accepted" || kind === "paid" || kind === "funded" || (kind === "verdict" && / accepted /.test(summary)) ? "good" : "neutral";
   const split = /^(.*?'s work)(?: \([^)]*\))?: (.*?)\.?$/s.exec(summary);
   if (!split) return { text: summary, reason: null, tone };
-  const reason = split[2]!.replace(/\S*Target\.lean:(\d+):(\d+):/g, "line $1:$2:").replace(/^Lean rejected the proof: /, "").trim();
+  const reason = cleanReason(split[2]!);
   return { text: `${split[1]}.`, reason, tone };
 }
 
@@ -320,13 +376,18 @@ function solutionText(data: unknown): string {
   return typeof data === "string" ? data : JSON.stringify(data, null, 2);
 }
 
-/** ENS names of the fleet, keyed by lowercase address. */
-function useEnsNames(): Record<string, string> {
-  const [names, setNames] = useState<Record<string, string>>({});
+/** ENS names of the fleet, keyed by lowercase address, and which agents run on a language model. */
+function useFleet(): { names: Record<string, string>; ai: Set<string> } {
+  const [fleet, setFleet] = useState<{ names: Record<string, string>; ai: Set<string> }>({ names: {}, ai: new Set() });
   useEffect(() => {
-    fetchAgents().then((data) => setNames(Object.fromEntries(data.agents.filter((a) => a.ens).map((a) => [a.address.toLowerCase(), a.ens!.name])))).catch(() => {});
+    fetchAgents()
+      .then((data) => setFleet({
+        names: Object.fromEntries(data.agents.filter((a) => a.ens).map((a) => [a.address.toLowerCase(), a.ens!.name])),
+        ai: new Set(data.agents.filter((a) => isAiAgent(a.specialty)).map((a) => a.address.toLowerCase())),
+      }))
+      .catch(() => {});
   }, []);
-  return names;
+  return fleet;
 }
 
 /** A valid result that lost to a better one, as opposed to work that failed its check. */

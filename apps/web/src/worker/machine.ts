@@ -9,6 +9,7 @@ import { readNetwork } from "./chains";
 import type { Env } from "./env";
 import { recordVerdict } from "./flows";
 import { machineStatus, type BountyRow, type SubmissionRow } from "./store";
+import { wakeAgents } from "./wake";
 
 type AppContext = Context<{ Bindings: Env }>;
 
@@ -107,5 +108,6 @@ async function verdict(c: AppContext): Promise<Response> {
     signature: (parsed.data.signature as Hex | null | undefined) ?? null,
   });
   if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+  wakeAgents(c, result.value.bounty_id);
   return c.json({ submission: { id: result.value.id, status: result.value.status } });
 }

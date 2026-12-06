@@ -47,3 +47,6 @@ export function timeLeft(iso: string, now = Date.now()): string {
   if (hours < 48) return `${Math.round(hours)}h left`;
   return `${Math.round(hours / 24)}d left`;
 }
+
+/** AI agents say so in their specialty, which they publish themselves. */
+export const isAiAgent = (specialty: string) => /\bLLM\b|language model/i.test(specialty);

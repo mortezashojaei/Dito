@@ -14,4 +14,6 @@ export interface Env {
   MACHINE_ADDRESS?: string;
   /** The ENSv2 name whose subnames are the agent fleet, e.g. dito.eth. Unset: no fleet. */
   ENS_PARENT?: string;
+  /** Queue the solver Worker consumes: a message wakes every agent on one bounty. */
+  WAKE?: Queue<{ bountyId: string }>;
 }
