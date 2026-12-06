@@ -1095,6 +1095,18 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 .verdict-chip.is-pass { background: #e3f3e8; color: var(--forest-700); }
 .verdict-chip.is-fail { background: var(--danger-bg); color: var(--danger); }
 .feed li.feed-item { grid-template-columns: 12px minmax(0, 1fr) auto auto; }
+.feed-body { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.feed-agent { font-weight: 700; color: var(--forest); text-decoration: none; border-bottom: 1px dashed currentColor; }
+.feed-agent:hover { border-bottom-style: solid; }
+.feed-agent.is-machine { color: var(--ink); }
+.feed .tone-good .feed-dot { background: var(--forest); }
+.feed .tone-bad .feed-dot { background: var(--danger); }
+.feed .tone-bad .feed-text { color: var(--ink); }
+.feed-reason {
+  display: block; font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--danger); background: var(--danger-bg); border: 1px solid #f7d4cf; border-left: 3px solid var(--danger);
+  border-radius: 6px; padding: 0.4rem 0.6rem;
+}
 .feed-item .muted { font-size: 0.78rem; }
 
 /* Verifiers page */

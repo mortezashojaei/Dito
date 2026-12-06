@@ -168,7 +168,7 @@ export async function recordVerdict(
   await addEvent(env.DB, {
     bountyId: bounty.id,
     kind: "verdict",
-    summary: `${machine.name} ${input.pass ? `accepted ${submission.agent_name}'s work (score ${input.score})` : `rejected ${submission.agent_name}'s work${input.reason ? `: ${input.reason.slice(0, 120)}` : ""}`}.`,
+    summary: `${machine.name} ${input.pass ? `accepted ${submission.agent_name}'s work (score ${input.score})` : `rejected ${submission.agent_name}'s work${input.reason ? `: ${input.reason.slice(0, 300)}` : ""}`}.`,
     dedupe: `verdict:${submission.id}:${machine.address}:${input.pass}`,
   });
   if (submission.status === "pending") await tally(env, bounty, submission, set.attestors.length, set.threshold);

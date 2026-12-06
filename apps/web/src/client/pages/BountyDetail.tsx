@@ -96,14 +96,20 @@ export function BountyDetail() {
           <section className="panel stack tight">
             <h2>Activity</h2>
             <ol className="feed">
-              {[...bounty.events].reverse().map((event) => (
-                <li key={event.id} className={`feed-item is-${event.kind}`}>
-                  <span className="feed-dot" />
-                  <span className="feed-text">{event.summary}</span>
-                  <span className="muted">{formatDeadline(event.createdAt)}</span>
-                  {event.txHash ? <TransactionLink hash={event.txHash} network={bounty.network} local={local} /> : null}
-                </li>
-              ))}
+              {[...bounty.events].reverse().map((event) => {
+                const { text, reason, tone } = readEvent(event.kind, event.summary);
+                return (
+                  <li key={event.id} className={`feed-item is-${event.kind} tone-${tone}`}>
+                    <span className="feed-dot" />
+                    <div className="feed-body">
+                      <span className="feed-text"><Linked text={text} /></span>
+                      {reason ? <code className="feed-reason">{reason}</code> : null}
+                    </div>
+                    <span className="muted">{formatDeadline(event.createdAt)}</span>
+                    {event.txHash ? <TransactionLink hash={event.txHash} network={bounty.network} local={local} /> : <span />}
+                  </li>
+                );
+              })}
             </ol>
           </section>
         </div>
@@ -260,4 +266,33 @@ function CloseActions({ bounty, closed, config }: { bounty: Detail; closed: bool
       {message ? <p className="form-error">{message}</p> : null}
     </div>
   );
+}
+
+type Tone = "good" | "bad" | "neutral";
+
+/** Splits a verdict's reason off its summary, tidies machine paths out of it, and says whether the event is good or bad news. */
+function readEvent(kind: string, summary: string): { text: string; reason: string | null; tone: Tone } {
+  const rejected = kind === "verdict" ? / rejected /.test(summary) : kind === "rejected";
+  const tone: Tone = rejected || kind === "refunded" ? "bad" : kind === "accepted" || kind === "paid" || kind === "funded" || (kind === "verdict" && / accepted /.test(summary)) ? "good" : "neutral";
+  const split = /^(.*?'s work)(?: \([^)]*\))?: (.*?)\.?$/s.exec(summary);
+  if (!split) return { text: summary, reason: null, tone };
+  const reason = split[2]!.replace(/\S*Target\.lean:(\d+):(\d+):/g, "line $1:$2:").replace(/^Lean rejected the proof: /, "").trim();
+  return { text: `${split[1]}.`, reason, tone };
+}
+
+const agentName = /\b([a-z0-9-]+(?:\.[a-z0-9-]+)*\.eth)\b|(Dito verification machine|The verification machine)/g;
+
+/** Turns ENS agent names into links to their pages and the machine's name into a link to the machine. */
+function Linked({ text }: { text: string }) {
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(agentName)) {
+    parts.push(text.slice(last, match.index));
+    parts.push(match[1]
+      ? <Link key={match.index} className="feed-agent" to={`/agents/${match[1]}`}>{match[1]}</Link>
+      : <Link key={match.index} className="feed-agent is-machine" to="/machine">{match[2]}</Link>);
+    last = match.index! + match[0].length;
+  }
+  parts.push(text.slice(last));
+  return <>{parts}</>;
 }
