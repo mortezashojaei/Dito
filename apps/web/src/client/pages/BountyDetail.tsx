@@ -181,6 +181,12 @@ function SubmissionRow({ submission, bounty }: { submission: SubmissionView; bou
         {submission.score != null ? <span className="score">{submission.score} <small>{bounty.scoreLabel === "none" ? "" : bounty.scoreLabel}</small></span> : null}
       </div>
       {submission.reason ? <p className="hint">{submission.reason}</p> : null}
+      {submission.data != null ? (
+        <details className="solution" open={submission.status === "paid" || submission.status === "accepted"}>
+          <summary>Solution</summary>
+          <pre className="mono snippet">{solutionText(submission.data)}</pre>
+        </details>
+      ) : null}
       {bounty.attestors ? (
         <div className="verdict-row">
           {bounty.attestors.map((address) => {
@@ -295,4 +301,13 @@ function Linked({ text }: { text: string }) {
   }
   parts.push(text.slice(last));
   return <>{parts}</>;
+}
+
+/** Shows a single-field solution (a proof, a hash, bytecode) as its bare value, anything else as JSON. */
+function solutionText(data: unknown): string {
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const values = Object.values(data);
+    if (values.length === 1 && typeof values[0] === "string") return values[0];
+  }
+  return typeof data === "string" ? data : JSON.stringify(data, null, 2);
 }

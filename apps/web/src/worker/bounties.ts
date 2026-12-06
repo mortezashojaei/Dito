@@ -92,7 +92,7 @@ async function read(c: AppContext): Promise<Response> {
   const detail: BountyDetail = {
     ...(await describe(c, row)),
     scoreLabel: verifier?.scoreLabel ?? "score",
-    submissions: await submissionViews(c.env.DB, await submissionsFor(c.env.DB, row.id)),
+    submissions: await submissionViews(c.env.DB, await submissionsFor(c.env.DB, row.id), row.status !== "open"),
     events: await listEvents(c.env.DB, row.id),
   };
   return c.json({ bounty: detail });

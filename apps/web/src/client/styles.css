@@ -1126,3 +1126,6 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
   .pair, .trust-explainer { grid-template-columns: 1fr; }
   .composer-hero, .verifier-row { grid-template-columns: 1fr; }
 }
+
+.solution summary { cursor: pointer; font-weight: 680; font-size: 0.85rem; color: var(--forest); }
+.solution pre { margin-top: 0.4rem; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.78rem; }

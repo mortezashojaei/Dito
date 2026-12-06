@@ -71,6 +71,8 @@ export type SubmissionView = {
   relayTx: string | null;
   createdAt: string;
   verdicts: VerdictView[];
+  /** The submitted work, shown once the bounty is no longer open so nobody can copy it while it runs. */
+  data: unknown | null;
 };
 
 export type EventView = {

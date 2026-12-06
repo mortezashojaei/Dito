@@ -191,7 +191,7 @@ export async function verdictsFor(db: D1Database, submissionIds: string[]): Prom
   ).results;
 }
 
-export async function submissionViews(db: D1Database, rows: SubmissionRow[]): Promise<SubmissionView[]> {
+export async function submissionViews(db: D1Database, rows: SubmissionRow[], reveal = false): Promise<SubmissionView[]> {
   const verdicts = await verdictsFor(db, rows.map((row) => row.id));
   return rows.map((row) => ({
     id: row.id,
@@ -204,6 +204,7 @@ export async function submissionViews(db: D1Database, rows: SubmissionRow[]): Pr
     reason: row.reason,
     relayTx: row.relay_tx,
     createdAt: row.created_at,
+    data: reveal ? safeJson(row.data_json) : null,
     verdicts: verdicts
       .filter((verdict) => verdict.submission_id === row.id)
       .map(
@@ -325,4 +326,12 @@ export async function blobsExist(db: D1Database, hashes: string[]): Promise<bool
     if (!(await db.prepare("SELECT 1 FROM blobs WHERE sha256 = ?").bind(hash).first())) return false;
   }
   return true;
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 }
