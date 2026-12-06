@@ -1162,52 +1162,37 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 .attempt.is-thinking .attempt-text { font-family: inherit; font-style: italic; color: var(--task-hook); }
 .attempt.is-thinking .attempt-mark { display: inline-flex; justify-content: center; }
 
-/* ───────────── Home: live stats, the loop, latest activity ───────────── */
+/* ───────────── Home: the market right now ───────────── */
 
-.hero-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: stretch; }
-.hero-stats > div { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 0.35rem; min-height: 6.2rem; }
-.hero-stats > div:first-child { grid-column: 1 / -1; }
-.hero-stats dd { text-align: left; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.hero-stats > div:first-child dd { font-size: 2rem; color: var(--lime); }
-.hero-stats .stat-line + .stat-line::before { content: "+"; margin-right: 0.5rem; color: rgba(238, 245, 239, 0.4); font-weight: 500; }
-.hero-stats .pulse { background: var(--lime); animation: breathe 2s infinite; }
-
-.loop { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; counter-reset: loop; }
-.loop-step {
-  position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 0.25rem 0.65rem;
-  padding: 1rem 1.1rem; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1);
+.market {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: stretch;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+  animation: rise .35s both;
 }
-.loop-step:not(:last-child)::after {
-  content: "→"; position: absolute; right: -0.68rem; top: 50%; transform: translateY(-50%); z-index: 1;
-  width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border-radius: 50%;
-  background: var(--forest); color: #fff; font-size: 0.7rem; font-weight: 700;
-}
-.loop-step .icon { grid-row: 1; grid-column: 1; width: 20px; height: 20px; color: var(--forest); }
-.loop-step strong { grid-row: 1; grid-column: 2; font-size: 0.95rem; }
-.loop-step span:not(.loop-index) { grid-column: 1 / -1; color: var(--muted); font-size: 0.82rem; line-height: 1.45; }
-.loop-index { position: absolute; top: 0.7rem; right: 0.9rem; font-size: 0.7rem; font-weight: 800; color: var(--faint); }
-
-.recent { display: grid; grid-template-columns: auto 1fr; gap: 0.75rem; align-items: start; padding: 0.85rem 1.1rem; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); }
-.recent-title { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; font-weight: 750; color: #e5484d; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 0.15rem; }
-.recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
-.recent-item { display: grid; grid-template-columns: 5.5rem 1fr auto; gap: 0.6rem; align-items: baseline; font-size: 0.85rem; animation: rise .4s both; }
-.recent-kind { font-size: 0.7rem; font-weight: 750; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-.recent-item.is-paid .recent-kind, .recent-item.is-accepted .recent-kind { color: var(--forest); }
-.recent-item.is-bad .recent-kind { color: var(--danger); }
-.recent-text { color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-text:hover { text-decoration: underline; }
-.recent-time { font-size: 0.75rem; white-space: nowrap; }
+.market-stats { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.market-stats > div { padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.market-stats > div + div { border-left: 1px solid var(--line); }
+.market-stats > .is-wide { grid-column: 1 / -1; border-bottom: 1px solid var(--line); }
+.market-stats > .is-wide + div { border-left: 0; }
+.market-stats dt { color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.market-stats dd { margin: 0; color: var(--ink); font-size: 1.35rem; font-weight: 720; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.market-stats .is-wide dd { display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; color: var(--forest); }
+.market-feed { padding: 0.9rem 1.25rem; border-left: 1px solid var(--line); min-width: 0; }
+.market-feed-title { margin: 0 0 0.45rem; display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.market-feed ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.market-feed a { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; padding: 0.38rem 0; color: var(--ink); text-decoration: none; font-size: 0.86rem; }
+.market-feed li + li a { border-top: 1px dashed var(--line); }
+.market-feed a:hover .market-text { color: var(--forest); }
+.market-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+.market-feed .is-good .market-dot { background: #3fb26b; }
+.market-feed .is-bad .market-dot { background: #e0a39b; }
+.market-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.market-text .muted { margin-left: 0.25rem; }
+.market-time { color: var(--faint); font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 860px) {
-  .loop { grid-template-columns: 1fr 1fr; }
-  .loop-step:nth-child(2)::after { display: none; }
-}
-@media (max-width: 560px) {
-  .loop { grid-template-columns: 1fr; }
-  .loop-step::after { display: none; }
-  .recent { grid-template-columns: 1fr; }
-  .recent-item { grid-template-columns: 4.5rem 1fr; }
-  .recent-time { display: none; }
+  .market { grid-template-columns: 1fr; }
+  .market-feed { border-left: 0; border-top: 1px solid var(--line); }
 }
 
 /* Developer instructions stay folded until someone asks for them. */
@@ -1262,7 +1247,14 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 .verifier-more > summary { cursor: pointer; font-size: 0.82rem; font-weight: 650; color: var(--muted); }
 .verifier-more[open] > summary { margin-bottom: 0.5rem; }
 .verifier-more p { margin: 0 0 0.6rem; font-size: 0.86rem; color: var(--muted); line-height: 1.55; }
-.verifier-cta { margin-top: auto; align-self: flex-start; }
+.verifier-cta {
+  margin-top: auto; padding-top: 0.75rem; border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  color: var(--forest); font-size: 0.86rem; font-weight: 650; text-decoration: none;
+}
+.verifier-cta .icon { width: 16px; height: 16px; transition: transform .2s var(--ease); }
+.verifier-cta:hover .icon { transform: translateX(3px); }
+.verifier-more .facts dd { overflow-wrap: anywhere; }
 
 .publish-panel > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .publish-panel > summary::-webkit-details-marker { display: none; }

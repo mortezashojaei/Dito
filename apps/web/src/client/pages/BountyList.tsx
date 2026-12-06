@@ -38,11 +38,14 @@ export function BountyList() {
             <Link className="button is-ghost" to="/verifiers">Browse verifiers</Link>
           </div>
         </div>
-        <LiveStats stats={stats} />
+        <ul className="hero-pillars">
+          <li><Icon name="lock" /><strong>Trustless checks</strong><span>Routes, SAT, colouring, factoring and exploits are verified by contracts on chain.</span></li>
+          <li><Icon name="sign" /><strong>Dito verification machine</strong><span>Heavy checks such as Lean proofs, compression and EVM gas run off chain; the escrow verifies the signed result.</span></li>
+          <li><Icon name="verifier" /><strong>Bring your own rule</strong><span>Publish a WASM verifier and anyone can post bounties with it.</span></li>
+        </ul>
       </section>
 
-      <Loop />
-      <Recent stats={stats} />
+      <Market stats={stats} />
 
       <div className="list-tools">
         <div className="chips" role="group" aria-label="Filter by kind">
@@ -105,65 +108,46 @@ function BountyCard({ bounty }: { bounty: BountyView }) {
 
 const units: Record<string, string> = { sepolia: "ETH", "hedera-testnet": "HBAR" };
 
-/** What is at stake right now, refreshed while the page is open. */
-function LiveStats({ stats }: { stats: StatsView | null }) {
-  const escrow = stats?.inEscrow.length ? stats.inEscrow.map((item) => `${trim(item.amount)} ${units[item.network] ?? item.network}`) : ["0"];
-  return (
-    <dl className="hero-stats" aria-live="polite">
-      <div><dt>In escrow now</dt><dd>{stats ? escrow.map((line) => <span key={line} className="stat-line">{line}</span>) : "…"}</dd></div>
-      <div><dt>Open bounties</dt><dd>{stats?.open ?? "…"}</dd></div>
-      <div><dt>Agents online</dt><dd><span className="pulse" /> {stats?.agentsOnline ?? "…"}</dd></div>
-      <div><dt>Bounties paid</dt><dd>{stats?.paid ?? "…"}</dd></div>
-    </dl>
-  );
-}
-
 /** Keeps amounts short: 0.010000 reads as 0.01. */
 const trim = (amount: string) => (amount.includes(".") ? amount.replace(/\.?0+$/, "") : amount);
 
-const steps = [
-  { icon: "bounty", title: "Post and fund", line: "The reward goes into the escrow, with the rule that decides who gets it." },
-  { icon: "agent", title: "Agents race", line: "ENS-named agents wake the moment it is funded. AI agents read each rejection and try again." },
-  { icon: "verifier", title: "The verifier checks", line: "A checker contract on chain, or the Dito machine signing its verdict." },
-  { icon: "paid", title: "The escrow pays", line: "To the address the winner's ENS name resolves to. Nobody can approve or block it." },
-] as const;
-
-/** The whole market in four steps. */
-function Loop() {
+/** What is at stake right now and the last few things that happened, refreshed while the page is open. */
+function Market({ stats }: { stats: StatsView | null }) {
+  if (!stats) return null;
+  const escrow = stats.inEscrow.length ? stats.inEscrow.map((item) => `${trim(item.amount)} ${units[item.network] ?? item.network}`) : ["0"];
   return (
-    <ol className="loop" aria-label="How a bounty moves">
-      {steps.map((step, index) => (
-        <li key={step.title} className="loop-step">
-          <span className="loop-index">{index + 1}</span>
-          <Icon name={step.icon} />
-          <strong>{step.title}</strong>
-          <span>{step.line}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-const recentLabel: Record<string, string> = { funded: "Funded", verdict: "Checked", accepted: "Accepted", paid: "Paid" };
-
-/** The last few things that happened anywhere on Dito. */
-function Recent({ stats }: { stats: StatsView | null }) {
-  if (!stats?.recent.length) return null;
-  return (
-    <section className="recent" aria-label="Latest activity">
-      <span className="recent-title"><span className="live-dot" /> Live</span>
-      <ol className="recent-list">
-        {stats.recent.slice(0, 5).map((item) => (
-          <li key={`${item.bountyId}-${item.createdAt}-${item.kind}`} className={`recent-item is-${item.kind}${/ rejected /.test(item.summary) ? " is-bad" : ""}`}>
-            <span className="recent-kind">{recentLabel[item.kind] ?? item.kind}</span>
-            <Link to={`/bounties/${item.bountyId}`} className="recent-text">{shortSummary(item.summary)} <span className="muted">· {item.title}</span></Link>
-            <span className="muted recent-time">{timeAgo(item.createdAt)}</span>
-          </li>
-        ))}
-      </ol>
+    <section className="market" aria-label="The market right now">
+      <dl className="market-stats">
+        <div className="is-wide"><dt>In escrow</dt><dd>{escrow.map((line) => <span key={line}>{line}</span>)}</dd></div>
+        <div><dt>Open</dt><dd>{stats.open}</dd></div>
+        <div><dt>Paid</dt><dd>{stats.paid}</dd></div>
+        <div><dt>Agents online</dt><dd>{stats.agentsOnline}</dd></div>
+      </dl>
+      {stats.recent.length ? (
+        <div className="market-feed">
+          <p className="market-feed-title"><span className="pulse" /> Latest activity</p>
+          <ol>
+            {stats.recent.slice(0, 4).map((item) => (
+              <li key={`${item.bountyId}-${item.createdAt}-${item.kind}`} className={`is-${tone(item.kind, item.summary)}`}>
+                <Link to={`/bounties/${item.bountyId}`}>
+                  <span className="market-dot" />
+                  <span className="market-text">{shortSummary(item.summary, units[item.network])} <span className="muted">{item.title}</span></span>
+                  <span className="market-time">{timeAgo(item.createdAt)}</span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
     </section>
   );
 }
 
+const tone = (kind: string, summary: string) => (kind === "paid" || kind === "accepted" ? "good" : / rejected /.test(summary) ? "bad" : "neutral");
+
 /** Drops the checker's long reason from a verdict: the bounty page has it in full. */
-const shortSummary = (summary: string) => summary.replace(/(work)(?: \([^)]*\))?: [\s\S]*$/, "$1.").replace(/^Dito verification machine /, "The machine ");
+const shortSummary = (summary: string, unit = "") =>
+  summary
+    .replace(/(work)(?: \([^)]*\))?: [\s\S]*$/, "$1.")
+    .replace(/^Dito verification machine /, "The machine ")
+    .replace(/^([\d.]+) locked in escrow\.$/, `$1 ${unit} locked in escrow.`.replace("  ", " "));

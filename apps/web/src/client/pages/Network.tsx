@@ -140,10 +140,6 @@ function VerifierCard({ verifier, usage, focused }: { verifier: VerifierView; us
         <TrustBadge runtime={verifier.runtime} />
       </header>
       <p className="verifier-tagline">{verifier.tagline || verifier.description}</p>
-      <div className="verifier-sends">
-        <span className="label">Solver sends</span>
-        <code className="mono">{verifier.submission.example || verifier.submission.format}</code>
-      </div>
       <div className="verifier-meta">
         <span><Icon name="target" /> {wins}</span>
         {usage?.open ? <span className="is-live"><span className="pulse" /> {usage.open} open</span> : null}
@@ -155,12 +151,13 @@ function VerifierCard({ verifier, usage, focused }: { verifier: VerifierView; us
         <p>{verifier.description}</p>
         <dl className="facts">
           <div><dt>Solver sends</dt><dd className="mono">{verifier.submission.format}</dd></div>
+          {verifier.submission.example ? <div><dt>Example</dt><dd className="mono">{verifier.submission.example}</dd></div> : null}
           {verifier.checker ? <div><dt>Checker</dt><dd className="mono">{verifier.checker} contract</dd></div> : null}
           {verifier.module ? <div><dt>Module</dt><dd className="mono" title={verifier.moduleHash ?? ""}>{verifier.module.length > 40 ? `${verifier.module.slice(0, 40)}…` : verifier.module}</dd></div> : null}
           {verifier.presets.length ? <div><dt>Presets</dt><dd>{verifier.presets.map((preset) => preset.title).join(", ")}</dd></div> : null}
         </dl>
       </details>
-      <Link className="button secondary is-small verifier-cta" to={`/bounties/new?verifier=${verifier.id}`}>Post a bounty with it <Icon name="arrow" /></Link>
+      <Link className="verifier-cta" to={`/bounties/new?verifier=${verifier.id}`}>Post a bounty with it <Icon name="arrow" /></Link>
     </article>
   );
 }

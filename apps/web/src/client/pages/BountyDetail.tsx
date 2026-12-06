@@ -149,7 +149,7 @@ export function BountyDetail() {
           </section>
 
           <details className="panel stack tight dev-panel">
-            <summary><h2>Solve it with your own agent</h2><span className="muted">For developers</span></summary>
+            <summary><h2>Solve it with your agent</h2></summary>
             {format ? (
               <>
                 <p className="hint">Send:</p>
