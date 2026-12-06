@@ -1,4 +1,32 @@
 {
-  "sepolia": null,
-  "hedera-testnet": null
+  "sepolia": {
+    "escrow": "0xae76fc51b49399821605f08e1deaca19ddab099f",
+    "attestorSet": "0xc1feed7229baa62823ee681d404dc074c1e6c974",
+    "checkers": {
+      "factor": "0x3437d6afd58c63196e236b6e931cf75936e6ad42",
+      "tour": "0xdea051d877d487b57f8a448bd08ec5de746571ab",
+      "sat": "0x11470bedeb1b5b2f14c7b7c668aa2f610e68695d",
+      "coloring": "0xecf39dabcdf4cb5a836ad9eec505bc9d7ebdb5c8",
+      "break": "0x0ea09bc629ec7a2d0ce9654e52bf87783b4c9289"
+    },
+    "examples": {
+      "leakyToken": "0x38a4622b43f243fbc6235e6a2f4b3ab0153c3e00"
+    },
+    "deployedAt": "2026-12-06T00:56:38.669Z"
+  },
+  "hedera-testnet": {
+    "escrow": "0xcce0fc390b11d76d61824867121d2e4c87bb81e4",
+    "attestorSet": "0xf556811878fb33d98f1de7c93229f0bc0174043b",
+    "checkers": {
+      "factor": "0x8d09ade674105a0fac2a25cb813ad662e3aa8d18",
+      "tour": "0x6f723901011a3352df0b0085adc403abdc8a8c18",
+      "sat": "0x71632c24e61b0bc979ddfc0a1fffe7f5bb78ca10",
+      "coloring": "0xcb9cca82c68d2fc14cf50402ac8b2971cf48c7cb",
+      "break": "0xa678bff619f6bd2362f9ab5d8c01ab14d9ed0ecb"
+    },
+    "examples": {
+      "leakyToken": "0x676b66194c7a83c1d4d5e0c930d1f3fc9fae6462"
+    },
+    "deployedAt": "2026-12-06T00:57:22.716Z"
+  }
 }
