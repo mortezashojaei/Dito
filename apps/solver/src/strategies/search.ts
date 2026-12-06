@@ -153,6 +153,6 @@ export const leanTactics = [
   "by simp",
   "by intro a b; exact Nat.add_comm a b",
   "by intro a b; omega",
-  "by intro n; induction n with\n  | zero => rfl\n  | succ k ih => simp [List.range_succ, List.sum_append] at *; omega",
+  "by intro n; induction n with\n  | zero => rfl\n  | succ k ih => rw [List.range_succ, List.sum_append]; simp; rw [Nat.mul_add, ih]; simp [Nat.mul_add, Nat.add_mul, Nat.mul_comm]; omega",
   "rfl",
 ];
