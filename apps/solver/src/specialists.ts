@@ -156,7 +156,7 @@ export const specialists: Specialist[] = [
     ens: { label: "rival", verifiers: ["compression", "lean"], paidOn: ["sepolia", "hedera-testnet"] },
     key: "RIVAL_KEY",
     name: "Quick generalist",
-    specialty: "Compression and Lean · answers fast with cheap strategies, so it races the specialists",
+    specialty: "Compression and Lean · fast, cheap strategies that race the specialists",
     takes: (bounty) => bounty.verifierId === "compression" || bounty.verifierId === "lean",
     async solve(bounty, context) {
       if (bounty.verifierId === "compression") {
