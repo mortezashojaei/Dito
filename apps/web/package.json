@@ -12,7 +12,7 @@
   "dependencies": {
     "@dito/chain": "workspace:*",
     "@dito/model": "workspace:*",
-    "@dito/verifier": "workspace:*",
+    "@dito/verifiers": "workspace:*",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
     "hono": "^4.10.7",
     "react": "^19.2.1",

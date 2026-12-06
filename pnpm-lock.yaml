@@ -8,17 +8,51 @@ importers:
 
   .: {}
 
+  apps/attestor:
+    dependencies:
+      '@dito/chain':
+        specifier: workspace:*
+        version: link:../../packages/chain
+      '@dito/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@dito/model':
+        specifier: workspace:*
+        version: link:../../packages/model
+      '@dito/verifiers':
+        specifier: workspace:*
+        version: link:../../packages/verifiers
+      viem:
+        specifier: ^2.45.0
+        version: 2.58.8(typescript@5.9.3)(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.1
+        version: 24.19.4
+      tsx:
+        specifier: ^4.21.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.0
+        version: 4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15))
+
   apps/solver:
     dependencies:
       '@dito/chain':
         specifier: workspace:*
         version: link:../../packages/chain
+      '@dito/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@dito/model':
         specifier: workspace:*
         version: link:../../packages/model
-      '@dito/verifier':
+      '@dito/verifiers':
         specifier: workspace:*
-        version: link:../../packages/verifier
+        version: link:../../packages/verifiers
       viem:
         specifier: ^2.45.0
         version: 2.58.8(typescript@5.9.3)(zod@4.6.6)
@@ -47,9 +81,9 @@ importers:
       '@dito/model':
         specifier: workspace:*
         version: link:../../packages/model
-      '@dito/verifier':
+      '@dito/verifiers':
         specifier: workspace:*
-        version: link:../../packages/verifier
+        version: link:../../packages/verifiers
       '@fontsource-variable/plus-jakarta-sans':
         specifier: ^5.2.8
         version: 5.3.0
@@ -89,7 +123,7 @@ importers:
         version: 19.3.0(@types/react@19.3.3)
       '@vitejs/plugin-react':
         specifier: ^5.1.2
-        version: 5.2.0(supports-color@10.2.2)(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15))
+        version: 5.2.0(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15))
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -102,6 +136,12 @@ importers:
       wrangler:
         specifier: ^4.54.0
         version: 4.171.0(@cloudflare/workers-types@5.20261202.1)(@types/node@24.19.4)(vitest@4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15)))
+
+  examples/nqueens:
+    devDependencies:
+      assemblyscript:
+        specifier: 0.28.21
+        version: 0.28.21
 
   packages/chain:
     dependencies:
@@ -116,7 +156,20 @@ importers:
         specifier: ^4.1.0
         version: 4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15))
 
-  packages/escrow:
+  packages/client:
+    dependencies:
+      '@dito/model':
+        specifier: workspace:*
+        version: link:../model
+      viem:
+        specifier: ^2.45.0
+        version: 2.58.8(typescript@5.9.3)(zod@4.6.6)
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/contracts:
     dependencies:
       viem:
         specifier: ^2.45.0
@@ -124,6 +177,12 @@ importers:
 
   packages/model:
     dependencies:
+      '@dito/chain':
+        specifier: workspace:*
+        version: link:../chain
+      '@dito/verifiers':
+        specifier: workspace:*
+        version: link:../verifiers
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -135,14 +194,29 @@ importers:
         specifier: ^4.1.0
         version: 4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15))
 
-  packages/verifier:
+  packages/verifiers:
     dependencies:
+      '@dito/chain':
+        specifier: workspace:*
+        version: link:../chain
+      '@ethereumjs/common':
+        specifier: 10.1.3
+        version: 10.1.3
+      '@ethereumjs/evm':
+        specifier: 10.1.3
+        version: 10.1.3
+      '@ethereumjs/util':
+        specifier: 10.1.3
+        version: 10.1.3
       fflate:
         specifier: 0.8.3
         version: 0.8.3
       viem:
         specifier: ^2.45.0
-        version: 2.58.8(typescript@5.9.3)(zod@4.6.6)
+        version: 2.58.8(typescript@5.9.3)(zod@3.25.76)
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
     devDependencies:
       typescript:
         specifier: ^5.9.3
@@ -497,6 +571,33 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@ethereumjs/binarytree@10.1.3':
+    resolution: {integrity: sha512-XWHuNNVZVtSfr6/2UbAhCXf848s4rNKUuVKFNG6O18lz0anuaMiIADfNQJ5DOhOfflZVIPRvGWegDMoU6xRaBA==}
+    engines: {node: '>=20'}
+
+  '@ethereumjs/common@10.1.3':
+    resolution: {integrity: sha512-ECWwbc4s8Ji7U0mkfZP6gIDy1FxXe0ZyVOTt0adkztPQRzX2DbH2ul7a83DSS8qYAiG6//vVXMkP60TyYOnv8Q==}
+
+  '@ethereumjs/evm@10.1.3':
+    resolution: {integrity: sha512-7C6oo3f1rvtsFAQOURcmEkyUTBTePBbQUgWTfzrual8kbb0R8053rY+PolvFDETfVSK/TrPzZFhFe5sgz+Clgw==}
+    engines: {node: '>=20'}
+
+  '@ethereumjs/mpt@10.1.3':
+    resolution: {integrity: sha512-pN43KoH8V0afpIltMFJf0tSSpX9Xssp9LGAyamnYc93oe0r8bRafeizPWR9aDsS+WXSg/IWQscoZ3xTybQSYoA==}
+    engines: {node: '>=20'}
+
+  '@ethereumjs/rlp@10.1.3':
+    resolution: {integrity: sha512-d795YWkN6O8EJh/PgJ2zZKCdBMl8OlqkuVQESoidH666gaFtUuJ01jDtiuqfyOqTNcTdGhHi8LkQv1WEZzvZZw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  '@ethereumjs/statemanager@10.1.3':
+    resolution: {integrity: sha512-d56NBae8xjh/ZY+orqvIfE30WLHOn2okacUekbM9J7VZrokjxQ2800sb6K6srffoSekcgbHxIWFJ3r+81jzrrA==}
+
+  '@ethereumjs/util@10.1.3':
+    resolution: {integrity: sha512-PhezOVe4DFaC+QLIsnK/tiOaXjpjS2F9AH4Ez0EfWevFw9NWNSg95l7I0dWuHF0B7v9odm2Ijqwo0EnARXtUmA==}
+    engines: {node: '>=20'}
+
   '@fontsource-variable/plus-jakarta-sans@5.3.0':
     resolution: {integrity: sha512-/l/4r0yyWK9JzAlmA0LiYgGgmJe/Gswt4jTJEzr5QhJfwMbvJZDmYWyW0M4X7yCK69BajMVlV/Lx8g7WDc1+sw==}
 
@@ -681,6 +782,9 @@ packages:
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
+  '@js-sdsl/ordered-map@4.4.2':
+    resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
+
   '@noble/ciphers@1.3.0':
     resolution: {integrity: sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw==}
     engines: {node: ^14.21.3 || >=16}
@@ -689,9 +793,17 @@ packages:
     resolution: {integrity: sha512-k11yZxZg+t+gWvBbIswW0yoJlu8cHOC7dhunwOzoWH/mXGBiYyR4YY6hAEK/3EUs4UpB8la1RfdRpeGsFHkWsA==}
     engines: {node: ^14.21.3 || >=16}
 
+  '@noble/curves@2.4.0':
+    resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
+
+  '@noble/hashes@2.4.0':
+    resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
 
   '@poppinss/colors@4.1.6':
     resolution: {integrity: sha512-H9xkIdFswbS8n1d6vmRd8+c10t2Qe+rZITbbDHHkQixH5+2x1FDGmi/0K+WgWiqQFKPSlIYB7jlH6Kpfn6Fleg==}
@@ -965,6 +1077,11 @@ packages:
     resolution: {integrity: sha512-kja8j7PjmncONqaTsB8fQ+wE2mSU2DJ9D4XKoJ5PFWIdRMa6SLSN1ff4mOr4jCbfRSsxR4keIiySJU0N9T5hIQ==}
     engines: {node: '>= 8.0.0'}
 
+  assemblyscript@0.28.21:
+    resolution: {integrity: sha512-dlMfJ2Z0RQ+/DkQU4tR1uYulkp+sQkJt6IjjSTwdxs+XGkSfU8jmCihEP7z0Ckg3Wad9X9cmP2uSDeB62vnrnw==}
+    engines: {node: '>=20', npm: '>=10'}
+    hasBin: true
+
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
     engines: {node: '>=12'}
@@ -975,6 +1092,10 @@ packages:
   baseline-browser-mapping@2.11.42:
     resolution: {integrity: sha512-zZavzWoNo65+3gcv5AQetEgQ86Rbsge3QPe3wjQFjl1D4/mYzqreOR6DkE0SMMBqYr95w0mLi+69+V0SSeOStQ==}
     engines: {node: '>=6.0.0'}
+    hasBin: true
+
+  binaryen@131.0.0-nightly.20260721:
+    resolution: {integrity: sha512-AAQIkhfbYXh4FBObwBrlO+5L+6Rp6OOMOjh6AdT0M+GLNLyrwKWgtW+EzmizNgx9CWDfTJPfDtKoZi62QESbtg==}
     hasBin: true
 
   browserslist@4.29.6:
@@ -1180,6 +1301,13 @@ packages:
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
+
+  long@5.3.2:
+    resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
+
+  lru-cache@11.0.2:
+    resolution: {integrity: sha512-123qHRfJBmo2jXDbo/a5YOQrJoHF/GNQTLzQ5+IdK5pWpceK17yRc6ozlWd25FxvGKQbIUs91fDFkXmDHTKcyA==}
+    engines: {node: 20 || >=22}
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
@@ -1584,20 +1712,20 @@ snapshots:
 
   '@babel/compat-data@7.29.17': {}
 
-  '@babel/core@7.29.17(supports-color@10.2.2)':
+  '@babel/core@7.29.17':
     dependencies:
       '@babel/code-frame': 7.29.17
       '@babel/generator': 7.29.17
       '@babel/helper-compilation-targets': 7.29.17
-      '@babel/helper-module-transforms': 7.29.17(@babel/core@7.29.17(supports-color@10.2.2))(supports-color@10.2.2)
+      '@babel/helper-module-transforms': 7.29.17(@babel/core@7.29.17)
       '@babel/helpers': 7.29.17
       '@babel/parser': 7.29.17
       '@babel/template': 7.29.17
-      '@babel/traverse': 7.29.17(supports-color@10.2.2)
+      '@babel/traverse': 7.29.17
       '@babel/types': 7.29.17
       '@jridgewell/remapping': 2.3.5
       convert-source-map: 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3
       gensync: 1.0.0-beta.2
       json5: 2.2.3
       semver: 6.3.2
@@ -1622,19 +1750,19 @@ snapshots:
 
   '@babel/helper-globals@7.29.17': {}
 
-  '@babel/helper-module-imports@7.29.17(supports-color@10.2.2)':
+  '@babel/helper-module-imports@7.29.17':
     dependencies:
-      '@babel/traverse': 7.29.17(supports-color@10.2.2)
+      '@babel/traverse': 7.29.17
       '@babel/types': 7.29.17
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-module-transforms@7.29.17(@babel/core@7.29.17(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@babel/helper-module-transforms@7.29.17(@babel/core@7.29.17)':
     dependencies:
-      '@babel/core': 7.29.17(supports-color@10.2.2)
-      '@babel/helper-module-imports': 7.29.17(supports-color@10.2.2)
+      '@babel/core': 7.29.17
+      '@babel/helper-module-imports': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
-      '@babel/traverse': 7.29.17(supports-color@10.2.2)
+      '@babel/traverse': 7.29.17
     transitivePeerDependencies:
       - supports-color
 
@@ -1655,14 +1783,14 @@ snapshots:
     dependencies:
       '@babel/types': 7.29.17
 
-  '@babel/plugin-transform-react-jsx-self@7.29.7(@babel/core@7.29.17(supports-color@10.2.2))':
+  '@babel/plugin-transform-react-jsx-self@7.29.7(@babel/core@7.29.17)':
     dependencies:
-      '@babel/core': 7.29.17(supports-color@10.2.2)
+      '@babel/core': 7.29.17
       '@babel/helper-plugin-utils': 7.29.17
 
-  '@babel/plugin-transform-react-jsx-source@7.29.7(@babel/core@7.29.17(supports-color@10.2.2))':
+  '@babel/plugin-transform-react-jsx-source@7.29.7(@babel/core@7.29.17)':
     dependencies:
-      '@babel/core': 7.29.17(supports-color@10.2.2)
+      '@babel/core': 7.29.17
       '@babel/helper-plugin-utils': 7.29.17
 
   '@babel/template@7.29.17':
@@ -1671,7 +1799,7 @@ snapshots:
       '@babel/parser': 7.29.17
       '@babel/types': 7.29.17
 
-  '@babel/traverse@7.29.17(supports-color@10.2.2)':
+  '@babel/traverse@7.29.17':
     dependencies:
       '@babel/code-frame': 7.29.17
       '@babel/generator': 7.29.17
@@ -1679,7 +1807,7 @@ snapshots:
       '@babel/parser': 7.29.17
       '@babel/template': 7.29.17
       '@babel/types': 7.29.17
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
 
@@ -1852,6 +1980,65 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
+  '@ethereumjs/binarytree@10.1.3':
+    dependencies:
+      '@ethereumjs/rlp': 10.1.3
+      '@ethereumjs/util': 10.1.3
+      '@noble/hashes': 2.4.0
+      debug: 4.4.3
+      lru-cache: 11.0.2
+    transitivePeerDependencies:
+      - supports-color
+
+  '@ethereumjs/common@10.1.3':
+    dependencies:
+      '@ethereumjs/util': 10.1.3
+      eventemitter3: 5.0.1
+
+  '@ethereumjs/evm@10.1.3':
+    dependencies:
+      '@ethereumjs/common': 10.1.3
+      '@ethereumjs/statemanager': 10.1.3
+      '@ethereumjs/util': 10.1.3
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
+      debug: 4.4.3
+      eventemitter3: 5.0.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@ethereumjs/mpt@10.1.3':
+    dependencies:
+      '@ethereumjs/rlp': 10.1.3
+      '@ethereumjs/util': 10.1.3
+      '@noble/hashes': 2.4.0
+      debug: 4.4.3
+      lru-cache: 11.0.2
+    transitivePeerDependencies:
+      - supports-color
+
+  '@ethereumjs/rlp@10.1.3': {}
+
+  '@ethereumjs/statemanager@10.1.3':
+    dependencies:
+      '@ethereumjs/binarytree': 10.1.3
+      '@ethereumjs/common': 10.1.3
+      '@ethereumjs/mpt': 10.1.3
+      '@ethereumjs/rlp': 10.1.3
+      '@ethereumjs/util': 10.1.3
+      '@js-sdsl/ordered-map': 4.4.2
+      '@noble/hashes': 2.4.0
+      debug: 4.4.3
+      lru-cache: 11.0.2
+    transitivePeerDependencies:
+      - supports-color
+
+  '@ethereumjs/util@10.1.3':
+    dependencies:
+      '@ethereumjs/rlp': 10.1.3
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
+
   '@fontsource-variable/plus-jakarta-sans@5.3.0': {}
 
   '@img/colour@1.1.0': {}
@@ -1984,13 +2171,21 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
+  '@js-sdsl/ordered-map@4.4.2': {}
+
   '@noble/ciphers@1.3.0': {}
 
   '@noble/curves@1.9.1':
     dependencies:
       '@noble/hashes': 1.8.0
 
+  '@noble/curves@2.4.0':
+    dependencies:
+      '@noble/hashes': 2.4.0
+
   '@noble/hashes@1.8.0': {}
+
+  '@noble/hashes@2.4.0': {}
 
   '@poppinss/colors@4.1.6':
     dependencies:
@@ -2135,7 +2330,7 @@ snapshots:
 
   '@types/node-fetch@2.6.13':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 24.19.4
       form-data: 4.0.6
 
   '@types/node@18.19.130':
@@ -2160,11 +2355,11 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@vitejs/plugin-react@5.2.0(supports-color@10.2.2)(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15))':
+  '@vitejs/plugin-react@5.2.0(vite@7.3.8(@types/node@24.19.4)(tsx@4.23.15))':
     dependencies:
-      '@babel/core': 7.29.17(supports-color@10.2.2)
-      '@babel/plugin-transform-react-jsx-self': 7.29.7(@babel/core@7.29.17(supports-color@10.2.2))
-      '@babel/plugin-transform-react-jsx-source': 7.29.7(@babel/core@7.29.17(supports-color@10.2.2))
+      '@babel/core': 7.29.17
+      '@babel/plugin-transform-react-jsx-self': 7.29.7(@babel/core@7.29.17)
+      '@babel/plugin-transform-react-jsx-source': 7.29.7(@babel/core@7.29.17)
       '@rolldown/pluginutils': 1.0.0-rc.3
       '@types/babel__core': 7.20.5
       react-refresh: 0.18.0
@@ -2231,11 +2426,18 @@ snapshots:
     dependencies:
       humanize-ms: 1.2.1
 
+  assemblyscript@0.28.21:
+    dependencies:
+      binaryen: 131.0.0-nightly.20260721
+      long: 5.3.2
+
   assertion-error@2.0.1: {}
 
   asynckit@0.4.0: {}
 
   baseline-browser-mapping@2.11.42: {}
+
+  binaryen@131.0.0-nightly.20260721: {}
 
   browserslist@4.29.6:
     dependencies:
@@ -2280,11 +2482,9 @@ snapshots:
 
   csstype@3.2.4: {}
 
-  debug@4.4.3(supports-color@10.2.2):
+  debug@4.4.3:
     dependencies:
       ms: 2.1.3
-    optionalDependencies:
-      supports-color: 10.2.2
 
   delayed-stream@1.0.0: {}
 
@@ -2437,6 +2637,10 @@ snapshots:
   json5@2.2.3: {}
 
   kleur@4.1.5: {}
+
+  long@5.3.2: {}
+
+  lru-cache@11.0.2: {}
 
   lru-cache@5.1.1:
     dependencies:

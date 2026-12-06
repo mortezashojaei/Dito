@@ -3,13 +3,11 @@
   "name": "dito-solver",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-04",
-  "compatibility_flags": ["global_fetch_strictly_public"],
+  "compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": ["*/2 * * * *"]
   },
   "vars": {
-    "API_URL": "https://dito.mshojaei179.workers.dev",
-    "SOLVER_ENS_NAME": "alpha.dito.eth",
-    "HOSTED_ENS_NAME": "beta.dito.eth"
+    "API_URL": "https://dito.mshojaei179.workers.dev"
   }
 }

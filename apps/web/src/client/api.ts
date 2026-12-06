@@ -1,4 +1,4 @@
-import type { AgentProfile, Bounty, BountyDetail, BountyInput, PaymentSession, VerifierCheck, VerifierStats } from "@dito/model";
+import type { AgentProfile, AttestorView, BountyDetail, BountyView, CheckoutSession, ConfigView, VerifierView } from "@dito/model";
 
 export class ApiError extends Error {
   constructor(
@@ -10,115 +10,64 @@ export class ApiError extends Error {
   }
 }
 
-export async function listBounties(): Promise<Bounty[]> {
-  const body = await requestJson<{ bounties: Bounty[] }>("/api/bounties");
-  return body.bounties;
-}
-
-export async function fetchBounty(id: string): Promise<BountyDetail> {
-  const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}`);
-  return body.bounty;
-}
-
-export async function preparePayment(input: BountyInput): Promise<{ session: PaymentSession; token: string }> {
-  return requestJson("/api/bounties/checkout", { method: "POST", body: JSON.stringify(input) });
-}
-
-export async function fetchPaymentSession(id: string, token: string): Promise<PaymentSession> {
-  const body = await requestJson<{ session: PaymentSession }>(`/api/bounties/checkout/${id}`, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  return body.session;
-}
-
-export async function payAndPublish(sessionId: string, token: string, txHash?: string): Promise<BountyDetail> {
-  const body = await requestJson<{ bounty: BountyDetail }>("/api/bounties", {
-    method: "POST", headers: { authorization: `Bearer ${token}` },
-    body: JSON.stringify({ sessionId, txHash }),
-  });
-  return body.bounty;
-}
-
-export type ChainConfig = {
-  mode: "memory" | "sepolia" | "hedera";
-  ready: boolean;
-  chainId: number;
-  escrowAddress: `0x${string}` | null;
-  verifierAddress: `0x${string}` | null;
-  hedera: {
-    ready: boolean;
-    chainId: number;
-    escrowAddress: `0x${string}` | null;
-    verifierAddress: `0x${string}` | null;
-  };
-};
-
-export type VerifierProfile = {
-  name: string;
-  kind: string;
-  address: string | null;
-  checks: string[];
-  trust: string;
-  ready: boolean;
-  activity: VerifierCheck[];
-  stats: VerifierStats;
-};
-
-export async function fetchConfig(): Promise<ChainConfig> {
-  return requestJson("/api/config");
-}
-
-export async function fetchVerifiers(): Promise<VerifierProfile[]> {
-  const body = await requestJson<{ verifier: VerifierProfile; verifiers?: VerifierProfile[] }>("/api/verifier");
-  return body.verifiers ?? [body.verifier];
-}
-
-export async function fetchAgents(): Promise<AgentProfile[]> {
-  const body = await requestJson<{ agents: AgentProfile[] }>("/api/agents");
-  return body.agents;
-}
-
-export async function refundLocally(id: string, ownerToken: string): Promise<BountyDetail> {
-  const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}/refund`, {
-    method: "POST",
-    body: "{}",
-    headers: { authorization: `Bearer ${ownerToken}` },
-  });
-  return body.bounty;
-}
-
-export async function confirmRefund(id: string, txHash: string): Promise<BountyDetail> {
-  const body = await requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}/refund`, {
-    method: "POST",
-    body: JSON.stringify({ txHash }),
-  });
-  return body.bounty;
-}
-
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("content-type")) headers.set("content-type", "application/json");
-
   let response: Response;
   try {
     response = await fetch(path, { ...init, headers });
   } catch {
     throw new ApiError("Dito couldn't reach the server. Try again.", 0);
   }
-
   const text = await response.text();
   let payload: { error?: string; fields?: Record<string, string> } = {};
-  if (text) {
-    try {
-      payload = JSON.parse(text) as typeof payload;
-    } catch {
-      payload = {};
-    }
+  try {
+    payload = text ? (JSON.parse(text) as typeof payload) : {};
+  } catch {
+    payload = {};
   }
-
-  if (!response.ok) {
-    throw new ApiError(payload.error || "Request failed", response.status, payload.fields ?? {});
-  }
-
+  if (!response.ok) throw new ApiError(payload.error || "Request failed", response.status, payload.fields ?? {});
   return payload as T;
 }
+
+const post = (body: unknown, headers: Record<string, string> = {}): RequestInit => ({ method: "POST", body: JSON.stringify(body), headers });
+
+export const fetchConfig = () => requestJson<ConfigView>("/api/config");
+export const fetchVerifiers = () => requestJson<{ verifiers: VerifierView[] }>("/api/verifiers").then((body) => body.verifiers);
+export const listBounties = () => requestJson<{ bounties: BountyView[] }>("/api/bounties").then((body) => body.bounties);
+export const fetchBounty = (id: string) => requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}`).then((body) => body.bounty);
+export const fetchAttestors = () => requestJson<{ attestors: AttestorView[] }>("/api/attestors").then((body) => body.attestors);
+export const fetchAgents = () => requestJson<{ agents: AgentProfile[] }>("/api/agents").then((body) => body.agents);
+
+export async function uploadFile(file: File): Promise<{ name: string; sha256: string; size: number }> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return requestJson<{ file: { name: string; sha256: string; size: number } }>("/api/blobs", post({ name: file.name, base64: btoa(binary) })).then((body) => body.file);
+}
+
+export type CheckoutInput = {
+  title: string;
+  description: string;
+  verifierId: string;
+  params: Record<string, unknown>;
+  network: string;
+  rewardAmount: string;
+  deadline: string;
+  mode: "first" | "best";
+  revealWindow: number;
+  commitRequired?: boolean;
+  attestors?: string[];
+  threshold?: number;
+};
+
+export const startCheckout = (input: CheckoutInput) => requestJson<{ session: CheckoutSession; token: string }>("/api/bounties/checkout", post(input));
+export const readCheckout = (id: string, token: string) =>
+  requestJson<{ session: CheckoutSession }>(`/api/bounties/checkout/${id}`, { headers: { authorization: `Bearer ${token}` } }).then((body) => body.session);
+export const confirmCheckout = (sessionId: string, token: string, txHash?: string) =>
+  requestJson<{ bounty: BountyView }>("/api/bounties", post({ sessionId, txHash }, { authorization: `Bearer ${token}` })).then((body) => body.bounty);
+
+export const syncBounty = (id: string, txHash?: string) => requestJson<{ bounty: BountyView }>(`/api/bounties/${id}/sync`, post({ txHash }));
+export const finalizeBounty = (id: string, txHash?: string) => requestJson<{ bounty: BountyView }>(`/api/bounties/${id}/finalize`, post({ txHash }));
+export const refundBounty = (id: string, input: { txHash?: string; ownerToken?: string }) =>
+  requestJson<{ bounty: BountyView }>(`/api/bounties/${id}/refund`, post({ txHash: input.txHash }, input.ownerToken ? { authorization: `Bearer ${input.ownerToken}` } : {}));

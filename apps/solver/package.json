@@ -6,12 +6,14 @@
     "start": "tsx src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "seed:local": "tsx scripts/seed-local.ts"
   },
   "dependencies": {
     "@dito/chain": "workspace:*",
+    "@dito/client": "workspace:*",
     "@dito/model": "workspace:*",
-    "@dito/verifier": "workspace:*",
+    "@dito/verifiers": "workspace:*",
     "viem": "^2.45.0"
   },
   "devDependencies": {

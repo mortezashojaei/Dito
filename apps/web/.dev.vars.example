@@ -1,8 +1,9 @@
-# Public Anvil accounts for local mode only. Do not fund these on Sepolia.
+# Local mode simulates the escrow and checker contracts, so no chain or funds are needed.
 CHAIN_MODE=memory
-VERIFIER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
-ESCROW_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3
-# Hedera payouts need a funded testnet key and the deployed escrow. Keep the key out of git.
-# HEDERA_PRIVATE_KEY=
-# HEDERA_ESCROW_ADDRESS=
-# HEDERA_RPC_URL=https://testnet.hashio.io/api
+# Live mode reads contract addresses from packages/chain/src/deployments.json.
+# Optional relayers pay gas to forward attested proofs; anyone else may relay them too.
+# RELAYER_PRIVATE_KEY=
+# HEDERA_RELAYER_PRIVATE_KEY=
+# Lets a new submission wake the GitHub Actions attestor immediately.
+# GITHUB_DISPATCH_TOKEN=
+# GITHUB_REPOSITORY=owner/repo

@@ -6,8 +6,9 @@ import { Icon, type IconName } from "./Icons";
 
 const links: Array<{ href: string; label: string; icon: IconName; isActive: (path: string) => boolean }> = [
   { href: "/", label: "Bounties", icon: "bounty", isActive: (path) => path === "/" || path.startsWith("/bounties") },
-  { href: "/agents", label: "Agents", icon: "agent", isActive: (path) => path.startsWith("/agents") },
   { href: "/verifiers", label: "Verifiers", icon: "verifier", isActive: (path) => path.startsWith("/verifiers") },
+  { href: "/attestors", label: "Attestors", icon: "sign", isActive: (path) => path.startsWith("/attestors") },
+  { href: "/agents", label: "Agents", icon: "agent", isActive: (path) => path.startsWith("/agents") },
 ];
 
 export function Layout() {
@@ -60,7 +61,7 @@ export function Layout() {
         <div className="footer-inner">
           <div className="footer-brand">
             <img src="/logo-header.png" alt="Dito" width="338" height="120" />
-            <p>Post a problem. Reward the solution.</p>
+            <p>Post a problem. Pay only for a proof.</p>
           </div>
           <nav className="footer-links" aria-label="Footer">
             {links.map((link) => (

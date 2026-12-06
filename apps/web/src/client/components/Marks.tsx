@@ -1,59 +1,56 @@
-import type { BountyStatus, SubmissionVerdict } from "@dito/model";
-import { formatBytes } from "../format";
+import type { BountyStatus, SubmissionStatus } from "@dito/model";
+import type { Family, Runtime } from "@dito/verifiers";
 import { Icon, type IconName } from "./Icons";
 
-const statusLabel: Record<BountyStatus, string> = {
-  funded: "Live",
-  paid: "Paid",
-  refunded: "Refunded",
-};
-
-const statusIcon: Record<BountyStatus, IconName> = {
-  funded: "live",
-  paid: "paid",
-  refunded: "refund",
-};
+const statusLabel: Record<BountyStatus, string> = { open: "Open", paid: "Paid", refunded: "Refunded" };
+const statusIcon: Record<BountyStatus, IconName> = { open: "live", paid: "paid", refunded: "refund" };
 
 export function StatusMark(props: { status: BountyStatus }) {
   return (
-    <p className={`status is-${props.status}`}>
+    <p className={`status is-${props.status === "open" ? "funded" : props.status}`}>
       <Icon name={statusIcon[props.status]} />
       {statusLabel[props.status]}
     </p>
   );
 }
 
-export type Figure = { label: string; bytes: number; tone?: "pass" };
+const submissionLabel: Record<SubmissionStatus, string> = {
+  pending: "With attestors",
+  accepted: "Accepted",
+  rejected: "Rejected",
+  best: "Leading",
+  paid: "Paid",
+  outbid: "Outbid",
+};
 
-/** Label and value on one line. */
-export function Figures(props: { items: Figure[]; compact?: boolean }) {
+export function SubmissionMark(props: { status: SubmissionStatus }) {
+  return <span className={`sub-mark is-${props.status}`}>{submissionLabel[props.status]}</span>;
+}
+
+const familyIcon: Record<Family, IconName> = { "find-prove": "spark", reproduce: "compress", outcome: "swap", code: "hook", custom: "verifier" };
+
+export function FamilyIcon(props: { family: Family; size?: "sm" | "md" }) {
   return (
-    <dl className={props.compact ? "figures is-compact" : "figures"}>
-      {props.items.map((item) => (
-        <div key={item.label} className={item.tone ? `is-${item.tone}` : undefined}>
-          <dt>{item.label}</dt>
-          <dd>
-            {formatBytes(item.bytes)}
-            <span>B</span>
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <span className={`family-icon is-${props.family}${props.size === "sm" ? " is-sm" : ""}`} aria-hidden="true">
+      <Icon name={familyIcon[props.family]} />
+    </span>
   );
 }
 
-/** Recent verdicts as a strip of beads, newest on the right. */
-export function VerdictStrip(props: { verdicts: SubmissionVerdict[]; size?: "sm" | "lg" }) {
-  const accepted = props.verdicts.filter((verdict) => verdict === "accepted").length;
+/** Who decides the payout, in one glance. */
+export function TrustBadge(props: { runtime: Runtime; attestors?: number | null; threshold?: number | null }) {
+  if (props.runtime === "onchain") {
+    return (
+      <span className="trust-badge is-onchain" title="The escrow calls the checker contract itself. No key or server can approve or block a payout.">
+        <Icon name="lock" />
+        Trustless
+      </span>
+    );
+  }
   return (
-    <span
-      className={`strip${props.size === "lg" ? " is-lg" : ""}`}
-      role="img"
-      aria-label={`${props.verdicts.length} recent checks, ${accepted} accepted`}
-    >
-      {props.verdicts.map((verdict, index) => (
-        <span key={index} className={`bead is-${verdict}`} style={{ animationDelay: `${index * 30}ms` }} />
-      ))}
+    <span className="trust-badge is-attested" title="Independent attestors re-run the verifier and sign. Escrow pays when enough agree.">
+      <Icon name="sign" />
+      {props.attestors ? `${props.threshold}-of-${props.attestors} attestors` : "m-of-n attestors"}
     </span>
   );
 }

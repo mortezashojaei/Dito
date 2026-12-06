@@ -8,8 +8,11 @@
   "scripts": {
     "dev": "pnpm --filter @dito/web dev",
     "build": "pnpm --filter @dito/web build",
-    "test": "pnpm -r --if-present test && forge test --root packages/escrow && forge test --root packages/hook",
+    "test": "pnpm -r --if-present test && forge test --root packages/contracts",
     "typecheck": "pnpm -r --if-present typecheck",
-    "solver": "pnpm --filter @dito/solver start"
+    "solver": "pnpm --filter @dito/solver start",
+    "attestor": "pnpm --filter @dito/attestor start",
+    "contracts:build": "pnpm --filter @dito/contracts build",
+    "contracts:deploy": "node packages/contracts/script/deploy.mjs"
   }
 }

@@ -6,10 +6,8 @@ dist
 coverage
 *.log
 .DS_Store
-packages/escrow/out
-packages/escrow/cache
-packages/hook/out
-packages/hook/cache
+packages/contracts/out
+packages/contracts/cache
 cache
 
 .specialist-keys.json
