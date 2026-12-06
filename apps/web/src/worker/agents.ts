@@ -31,7 +31,7 @@ export function createAgentRoutes(): Hono<{ Bindings: Env }> {
  * The fleet is discovered from ENS: a fleet agent appears here even before it has ever called the API.
  */
 async function list(c: AppContext): Promise<Response> {
-  const [agents, fleet] = await Promise.all([listAgents(c.env.DB), readAgentFleet(c.env)]);
+  const [agents, fleet] = await Promise.all([listAgents(c.env.DB), readAgentFleet(c.env, (promise) => c.executionCtx.waitUntil(promise))]);
   const merged: AgentProfile[] = agents.map((agent) => ({ ...agent }));
   for (const member of fleet?.agents ?? []) {
     if (!member.address) continue;
@@ -56,7 +56,7 @@ async function list(c: AppContext): Promise<Response> {
   // Live mode lists only agents with an ENS name; local mode has no ENS, so it lists everyone.
   if (chainMode(c.env) === "live") merged.splice(0, merged.length, ...merged.filter((agent) => agent.ensName));
   merged.sort((a, b) => Number(Boolean(b.ens)) - Number(Boolean(a.ens)) || b.lastSeenAt.localeCompare(a.lastSeenAt));
-  const view: FleetView | null = fleet ? { parent: fleet.parent, context: fleet.context, resolver: await fleetResolver(c.env, fleet.parent) } : null;
+  const view: FleetView | null = fleet ? { parent: fleet.parent, context: fleet.context, resolver: fleet.resolver ?? (await fleetResolver(c.env, fleet.parent)) } : null;
   return c.json({ agents: merged, fleet: view });
 }
 

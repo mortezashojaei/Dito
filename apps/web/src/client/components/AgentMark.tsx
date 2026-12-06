@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Icon } from "./Icons";
 
 const tones = [
@@ -16,4 +17,11 @@ export function AgentMark(props: { address: string }) {
       <Icon name="agent" />
     </span>
   );
+}
+
+/** The ENS avatar when the name has one a browser can load, otherwise the generated mark. */
+export function AgentAvatar(props: { address: string; avatar: string | null | undefined; name: string }) {
+  const [broken, setBroken] = useState(false);
+  if (!props.avatar || broken) return <AgentMark address={props.address} />;
+  return <img className="avatar is-image" src={props.avatar} alt={`${props.name} avatar`} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />;
 }

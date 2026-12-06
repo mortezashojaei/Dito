@@ -156,6 +156,8 @@ export type FleetAgent = {
   record: { paid: number; accepted: number; at: string } | null;
   paymentPreference: PaymentEntry[];
   agentId: string | null;
+  /** ENSIP-12 avatar record, as written (a URL, ipfs:// or an NFT reference). */
+  avatar: string;
 };
 
 export type Fleet = { parent: string; context: string; agents: FleetAgent[] };
@@ -203,7 +205,7 @@ export async function readFleet(parent: string, rpcUrl?: string, maxAgeMs = 60_0
         text(name, recordKeys.record),
         dataRecord(name, recordKeys.paymentPreference),
       ]);
-      const agentId = await findAgentId(name, text);
+      const [agentId, avatar] = await Promise.all([findAgentId(name, text), text(name, "avatar")]);
       return {
         name,
         label,
@@ -215,6 +217,7 @@ export async function readFleet(parent: string, rpcUrl?: string, maxAgeMs = 60_0
         record: parseRecord(record),
         paymentPreference: preference ? decodePaymentPreference(preference) : [],
         agentId,
+        avatar: avatar ?? "",
       };
     }),
   );

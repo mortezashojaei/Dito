@@ -1,5 +1,5 @@
 import { signVerdict } from "@dito/chain";
-import type { BountyDetail, MachineView, VerifierView } from "@dito/model";
+import type { BountyDetail, MachineView, StatsView, VerifierView } from "@dito/model";
 import wasmBase64 from "../../../examples/nqueens/build/nqueens.wasm.base64?raw";
 import manifest from "../../../examples/nqueens/manifest.json";
 import type { Hex } from "viem";
@@ -56,6 +56,14 @@ describe("off-chain verifiers and the verification machine", () => {
     expect(bounty.submissions[0]?.verdicts).toHaveLength(1);
     expect(bounty.events.map((event) => event.kind)).toContain("paid");
     expect(await work()).toHaveLength(0);
+  });
+
+  it("sums what is in escrow and lists the latest activity", async () => {
+    const { id } = await compressionBounty();
+    const stats = await (await request("/api/stats")).json<StatsView>();
+    expect(stats.open).toBe(1);
+    expect(stats.inEscrow).toHaveLength(1);
+    expect(stats.recent[0]).toMatchObject({ bountyId: id, kind: "funded", title: "Compress" });
   });
 
   it("rejects work the machine refuses", async () => {

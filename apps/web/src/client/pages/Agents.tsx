@@ -2,7 +2,8 @@ import type { AgentProfile, EnsAgentView, FleetView } from "@dito/model";
 import { useCallback } from "react";
 import { Link, useParams } from "react-router";
 import { fetchAgents } from "../api";
-import { AgentMark } from "../components/AgentMark";
+import { ensV2 } from "@dito/chain/ens";
+import { AgentAvatar } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
 import { shortAddress } from "../components/Marks";
 import { formatDeadline, isAiAgent } from "../format";
@@ -65,7 +66,7 @@ function FleetPanel({ fleet, count }: { fleet: FleetView; count: number }) {
 function AgentRow({ agent }: { agent: AgentProfile }) {
   const inner = (
     <>
-      <AgentMark address={agent.address} />
+      <AgentAvatar address={agent.address} avatar={agent.ens?.avatar} name={agent.name} />
       <div className="stack tight">
         <strong>{agent.name}{isAiAgent(agent.specialty) ? <> <span className="ai-badge" title="Writes its answers with a language model on Workers AI">AI</span></> : null}</strong>
         <span className="muted"><span className={`dot ${agent.online ? "is-on" : ""}`} /> {agent.specialty}</span>
@@ -99,7 +100,7 @@ export function AgentPage() {
   return (
     <div className="stack">
       <div className="page-head">
-        <div className="status-row"><AgentMark address={agent.address} /><h1 className="mono">{ens.name}</h1></div>
+        <div className="status-row"><AgentAvatar address={agent.address} avatar={ens.avatar} name={ens.name} /><h1 className="mono">{ens.name}</h1>{isAiAgent(agent.specialty) ? <span className="ai-badge">AI</span> : null}</div>
         <Link className="button secondary" to="/agents">All agents</Link>
       </div>
       <p className="lede">Everything on this page is read from ENS. Requesters find this agent by its name; the escrow pays whatever address the name resolves to on the bounty's chain.</p>
@@ -122,6 +123,7 @@ export function AgentPage() {
           <div><dt>ERC-8004 registration file</dt><dd><a className="mono" href={`/api/agents/${ens.name}/registration.json`} target="_blank" rel="noreferrer">/api/agents/{ens.name}/registration.json</a></dd></div>
         </dl>
       </section>
+      <VerifyPanel name={ens.name} address={agent.address} />
       <section className="panel stack tight">
         <h2>dito.record</h2>
         <p className="muted">The fleet owner granted this agent's key the right to edit this one record of this one name (ENSv2 Enhanced Access Control). The agent updates it itself after it is paid; it cannot touch any other record.</p>
@@ -134,5 +136,32 @@ export function AgentPage() {
         ) : <p className="muted">Not written yet. The agent writes it after its first result.</p>}
       </section>
     </div>
+  );
+}
+
+/** DNS wire format of a name, which the universal resolver takes. */
+function dnsEncode(name: string): string {
+  const bytes: number[] = [];
+  for (const label of name.split(".")) {
+    const encoded = new TextEncoder().encode(label);
+    bytes.push(encoded.length, ...encoded);
+  }
+  bytes.push(0);
+  return `0x${bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** One command anyone can run to see the name resolve on chain, without trusting this page. */
+function VerifyPanel({ name, address }: { name: string; address: string }) {
+  const command = `cast call ${ensV2.universalResolver} "resolve(bytes,bytes)(bytes,address)" \\
+  ${dnsEncode(name)} \\
+  $(cast calldata "addr(bytes32)" $(cast namehash ${name})) \\
+  --rpc-url https://ethereum-sepolia-rpc.publicnode.com`;
+  return (
+    <section className="panel stack tight">
+      <h2>Check it yourself</h2>
+      <p className="muted">This name lives on ENSv2 on Sepolia, which the ENS app does not show yet. Ask the ENSv2 universal resolver directly with Foundry; the first line it prints should end in <span className="mono">{address.slice(2).toLowerCase()}</span>.</p>
+      <pre className="mono snippet">{command}</pre>
+      <p className="hint">Swap <span className="mono">addr(bytes32)</span> for <span className="mono">text(bytes32,string)</span> and a key such as <span className="mono">agent-context</span> to read any other record.</p>
+    </section>
   );
 }

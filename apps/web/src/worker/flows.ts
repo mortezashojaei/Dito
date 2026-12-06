@@ -3,7 +3,7 @@ import { submissionHashOf, type AttestedVerifier, type OnchainVerifier } from "@
 import { getAddress, keccak256, toBytes, type Address, type Hex } from "viem";
 import { resolveVerifier } from "./catalog";
 import { readNetwork } from "./chains";
-import { resolveAgent } from "./ens";
+import { refreshAgentFleet, resolveAgent } from "./ens";
 import type { Env } from "./env";
 import { escrowEvents, memoryClose, memorySubmit, proofHash, readChainBounty, relayFinalize, relaySubmit, type EscrowOutcome } from "./escrow";
 import {
@@ -302,6 +302,9 @@ export async function closeLocally(env: Env, bounty: BountyRow, action: "finaliz
 
 /** Runs every minute: confirms relays, follows the escrow, and finalizes closed best-score bounties. */
 export async function runScheduled(env: Env): Promise<void> {
+  // Keeps the agents page instant: the ENS fleet is read here, once a minute, rather than while someone waits.
+  await refreshAgentFleet(env);
+
   // Signed proofs whose first relay failed (no relayer yet, RPC hiccup, gas): try again every run.
   const { results: unsent } = await env.DB.prepare("SELECT * FROM submissions WHERE status = 'accepted' AND relay_tx IS NULL AND score IS NOT NULL LIMIT 10").all<SubmissionRow>();
   for (const submission of unsent) {

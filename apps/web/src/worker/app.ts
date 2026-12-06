@@ -4,6 +4,7 @@ import { createBlobRoutes, createBountyRoutes, submissionProof } from "./bountie
 import { publicConfig } from "./chains";
 import type { Env } from "./env";
 import { createMachineRoutes } from "./machine";
+import { stats } from "./stats";
 import { createVerifierRoutes } from "./verifiers";
 
 export function createApp(): Hono<{ Bindings: Env }> {
@@ -18,6 +19,7 @@ export function createApp(): Hono<{ Bindings: Env }> {
 
   app.get("/api/health", (c) => c.json({ ok: true }));
   app.get("/api/config", (c) => c.json(publicConfig(c.env)));
+  app.get("/api/stats", stats);
   app.route("/api/verifiers", createVerifierRoutes());
   app.route("/api/bounties", createBountyRoutes());
   app.route("/api/blobs", createBlobRoutes());

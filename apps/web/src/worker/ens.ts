@@ -52,15 +52,51 @@ async function lookup(env: Env, name: string, coinType?: bigint): Promise<Addres
 const networkByChainId: Record<number, RewardNetwork> = { 11155111: "sepolia", 296: "hedera-testnet" };
 
 /** The agent fleet under ENS_PARENT, read from ENS. Null when no fleet is configured or ENS cannot be reached. */
-export async function readAgentFleet(env: Env): Promise<Fleet | null> {
+const fleetFreshMs = 60_000;
+
+/**
+ * The fleet as ENS describes it. Reading ENS takes seconds, so the last read is kept in D1: a fresh copy is served as is,
+ * a stale one is served at once while a new read runs in the background. The cron keeps it fresh.
+ */
+export type CachedFleet = Fleet & { resolver?: string };
+
+export async function readAgentFleet(env: Env, background?: (promise: Promise<unknown>) => void): Promise<CachedFleet | null> {
+  const parent = env.ENS_PARENT ? normalizeEnsName(env.ENS_PARENT) : null;
+  if (!parent) return null;
+  const row = await env.DB.prepare("SELECT value, at FROM cache WHERE key = ?").bind(`fleet:${parent}`).first<{ value: string; at: string }>().catch(() => null);
+  if (row) {
+    if (Date.now() - Date.parse(row.at) > fleetFreshMs) {
+      const refresh = refreshAgentFleet(env);
+      if (background) background(refresh);
+    }
+    return JSON.parse(row.value) as CachedFleet;
+  }
+  return refreshAgentFleet(env);
+}
+
+/** Reads the fleet from ENS now and keeps the result. */
+export async function refreshAgentFleet(env: Env): Promise<CachedFleet | null> {
   const parent = env.ENS_PARENT ? normalizeEnsName(env.ENS_PARENT) : null;
   if (!parent) return null;
   try {
-    return await readFleet(parent, env.SEPOLIA_RPC_URL);
+    const [read, resolver] = await Promise.all([readFleet(parent, env.SEPOLIA_RPC_URL, 0), fleetResolver(env, parent)]);
+    const fleet: CachedFleet = { ...read, resolver };
+    await env.DB.prepare("INSERT INTO cache (key, value, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, at = excluded.at")
+      .bind(`fleet:${parent}`, JSON.stringify(fleet), new Date().toISOString())
+      .run();
+    return fleet;
   } catch (error) {
     console.error("Reading the ENS fleet failed", error);
     return null;
   }
+}
+
+/** Browsers can load http(s) and IPFS avatars; NFT references would need another lookup, so they fall back to the generated mark. */
+export function avatarUrl(value: string): string | null {
+  const avatar = value.trim();
+  if (/^https:\/\/[^\s"'<>]+$/i.test(avatar)) return avatar;
+  const ipfs = /^ipfs:\/\/(?:ipfs\/)?([a-zA-Z0-9]+(?:\/[^\s"'<>]*)?)$/.exec(avatar);
+  return ipfs ? `https://ipfs.io/ipfs/${ipfs[1]}` : null;
 }
 
 export function ensView(agent: FleetAgent): EnsAgentView {
@@ -74,6 +110,7 @@ export function ensView(agent: FleetAgent): EnsAgentView {
     agentId: agent.agentId,
     registry: `eip155:${agentRegistry.chainId}:${agentRegistry.address}`,
     hederaAddress: agent.hederaAddress,
+    avatar: avatarUrl(agent.avatar ?? ""),
   };
 }
 

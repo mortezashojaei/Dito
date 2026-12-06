@@ -162,9 +162,21 @@ export type EnsAgentView = {
   agentId: string | null;
   registry: string;
   hederaAddress: string | null;
+  /** An image URL from the ENSIP-12 avatar record, when it is one a browser can load. */
+  avatar: string | null;
 };
 
 export type FleetView = { parent: string; context: string; resolver: string };
+
+/** The market at a glance, for the home page. */
+export type StatsView = {
+  open: number;
+  paid: number;
+  /** Rewards in escrow on open bounties, per network. */
+  inEscrow: Array<{ network: Network; amount: string }>;
+  agentsOnline: number;
+  recent: Array<{ bountyId: string; title: string; kind: EventView["kind"]; summary: string; txHash: string | null; network: Network; createdAt: string }>;
+};
 
 export type AgentProfile = {
   address: string;

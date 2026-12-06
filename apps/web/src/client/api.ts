@@ -1,4 +1,4 @@
-import type { AgentProfile, FleetView, BountyDetail, BountyView, CheckoutSession, ConfigView, MachineView, VerifierView } from "@dito/model";
+import type { AgentProfile, FleetView, BountyDetail, BountyView, CheckoutSession, ConfigView, MachineView, StatsView, VerifierView } from "@dito/model";
 
 export class ApiError extends Error {
   constructor(
@@ -37,6 +37,7 @@ export const fetchVerifiers = () => requestJson<{ verifiers: VerifierView[] }>("
 export const listBounties = () => requestJson<{ bounties: BountyView[] }>("/api/bounties").then((body) => body.bounties);
 export const fetchBounty = (id: string) => requestJson<{ bounty: BountyDetail }>(`/api/bounties/${id}`).then((body) => body.bounty);
 export const fetchMachine = () => requestJson<{ machine: MachineView }>("/api/machine").then((body) => body.machine);
+export const fetchStats = () => requestJson<StatsView>("/api/stats");
 export const fetchAgents = () => requestJson<{ agents: AgentProfile[]; fleet: FleetView | null }>("/api/agents");
 
 export async function uploadFile(file: File): Promise<{ name: string; sha256: string; size: number }> {

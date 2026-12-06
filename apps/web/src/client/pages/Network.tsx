@@ -1,8 +1,8 @@
 import type { VerifierView } from "@dito/model";
 import { families, trustLevels, wasmAbi, type Family } from "@dito/verifiers";
-import { useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { fetchMachine, fetchVerifiers } from "../api";
+import { fetchMachine, fetchVerifiers, listBounties } from "../api";
 import { AgentMark } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
 import { FamilyIcon, TrustBadge, shortAddress } from "../components/Marks";
@@ -12,76 +12,155 @@ import { usePageTitle } from "../use-page-title";
 
 const order: Family[] = ["find-prove", "reproduce", "outcome", "code", "custom"];
 
+type Trust = "all" | "onchain" | "attested";
+
 export function VerifiersPage() {
   usePageTitle("Verifiers");
   const load = useCallback(() => fetchVerifiers(), []);
   const { data } = useLiveData(load, 30_000);
+  const loadBounties = useCallback(() => listBounties(), []);
+  const { data: bounties } = useLiveData(loadBounties, 30_000);
+  const [query, setQuery] = useState("");
+  const [family, setFamily] = useState<Family | "all">("all");
+  const [trust, setTrust] = useState<Trust>("all");
+  const [focus, setFocus] = useState(() => window.location.hash.slice(1));
+
+  useEffect(() => {
+    const onHash = () => setFocus(window.location.hash.slice(1));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (focus && data) document.getElementById(focus)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focus, data]);
+
+  const usage = useMemo(() => {
+    const counts = new Map<string, { open: number; paid: number }>();
+    for (const bounty of bounties ?? []) {
+      const entry = counts.get(bounty.verifierId) ?? { open: 0, paid: 0 };
+      if (bounty.status === "open") entry.open += 1;
+      if (bounty.status === "paid") entry.paid += 1;
+      counts.set(bounty.verifierId, entry);
+    }
+    return counts;
+  }, [bounties]);
+
+  const all = data ?? [];
+  const needle = query.trim().toLowerCase();
+  const shown = all
+    .filter((item) => (family === "all" || item.family === family) && (trust === "all" || item.runtime === trust))
+    .filter((item) => !needle || `${item.title} ${item.tagline} ${item.description} ${item.id}`.toLowerCase().includes(needle))
+    .sort((a, b) => order.indexOf(a.family) - order.indexOf(b.family));
+  const count = (runtime: Trust) => all.filter((item) => runtime === "all" || item.runtime === runtime).length;
+
   return (
     <div className="stack">
       <div className="page-head"><h1>Verifiers</h1><Link className="button" to="/bounties/new">Post a bounty</Link></div>
-      <p className="lede">A verifier is the rule that decides a payout. Each one says what the requester configures, what a solver sends, and who runs the check.</p>
-      <div className="trust-explainer">
+      <p className="lede">A verifier is the rule that decides a payout: what the requester sets, what a solver sends, and who runs the check. Pick one and the bounty form builds itself from it.</p>
+
+      <div className="trust-picker" role="group" aria-label="Who runs the check">
         {(["onchain", "attested"] as const).map((runtime) => (
-          <div key={runtime} className="panel">
-            <TrustBadge runtime={runtime} />
-            <p>{trustLevels[runtime].line}</p>
-          </div>
+          <button key={runtime} type="button" className={`trust-card is-${runtime}${trust === runtime ? " is-on" : ""}`} aria-pressed={trust === runtime} onClick={() => setTrust(trust === runtime ? "all" : runtime)}>
+            <span className="trust-card-head"><TrustBadge runtime={runtime} /><span className="trust-count">{data ? count(runtime) : "…"} verifiers</span></span>
+            <span className="trust-card-line">{trustLevels[runtime].line}</span>
+            <span className="trust-card-foot">{runtime === "onchain" ? "Checked by a contract on chain" : "Checked off chain, signed, verified by the escrow"}</span>
+          </button>
         ))}
       </div>
+
+      <div className="verifier-tools">
+        <label className="search-field">
+          <Icon name="search" />
+          <input type="search" placeholder="Search verifiers" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search verifiers" />
+        </label>
+        <div className="chips" role="group" aria-label="Filter by kind">
+          {(["all", ...order] as const).map((item) => (
+            <button key={item} type="button" className={`chip${family === item ? " is-on" : ""}`} aria-pressed={family === item} onClick={() => setFamily(item)}>
+              {item === "all" ? "All" : families[item].title}
+              <span className="count-pill">{item === "all" ? all.length : all.filter((verifier) => verifier.family === item).length}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       {!data ? <p className="loading">Loading…</p> : null}
-      {order.map((family) => {
-        const items = (data ?? []).filter((item) => item.family === family);
-        if (!items.length && family !== "custom") return null;
-        return (
-          <section key={family} className="stack tight">
-            <div className="section-head"><h2>{families[family].title}</h2><p className="muted">{families[family].line}</p></div>
-            {items.length === 0 ? <p className="muted">No community verifiers yet. Be the first.</p> : null}
-            <div className="verifier-list">
-              {items.map((item) => (
-                <VerifierRow key={item.id} verifier={item} />
-              ))}
-            </div>
-          </section>
-        );
-      })}
-      <section id="publish" className="panel stack tight">
-        <h2>Publish your own verifier</h2>
-        <p>Write the check in any language that compiles to WebAssembly, such as AssemblyScript, Rust, C or Zig. The module may not import anything, so it cannot read clocks, randomness or the network, and the result never depends on where it runs.</p>
-        <pre className="mono snippet">{wasmAbi}</pre>
-        <p>Describe the requester's settings in a manifest. Dito builds the bounty form from it:</p>
-        <pre className="mono snippet">{`{
+      {data && !shown.length ? (
+        <div className="empty-panel">
+          <h2>No verifier matches</h2>
+          <p>{family === "custom" ? "No community verifiers yet. Publish the first one below." : "Try another search or filter."}</p>
+          <button type="button" className="button secondary" onClick={() => { setQuery(""); setFamily("all"); setTrust("all"); }}>Show all</button>
+        </div>
+      ) : null}
+      <div className="verifier-grid">
+        {shown.map((item) => (
+          <VerifierCard key={item.id} verifier={item} usage={usage.get(item.id)} focused={focus === item.id} />
+        ))}
+      </div>
+
+      <details id="publish" className="panel stack tight publish-panel" open={family === "custom" || focus === "publish" || undefined}>
+        <summary>
+          <span className="stack tight">
+            <h2>Publish your own verifier</h2>
+            <span className="muted">Any rule that compiles to WebAssembly becomes a bounty type anyone can post.</span>
+          </span>
+          <span className="button secondary is-small">How it works</span>
+        </summary>
+        <ol className="publish-steps">
+          <li><strong>Write the check</strong><span>In any language that compiles to WebAssembly: AssemblyScript, Rust, C or Zig. The module may not import anything, so it cannot read clocks, randomness or the network, and the result never depends on where it runs.</span></li>
+          <li><strong>Describe its settings</strong><span>A manifest names the fields a requester fills in. Dito builds the bounty form from it.</span></li>
+          <li><strong>Publish it</strong><span>Send a signed <span className="mono">POST /api/verifiers</span> with <span className="mono">{"{ manifest, wasmBase64 }"}</span>. Bounties commit to the module's keccak256, and the machine refuses any other bytes.</span></li>
+        </ol>
+        <div className="publish-code">
+          <div className="stack tight"><p className="label">The module's interface</p><pre className="mono snippet">{wasmAbi}</pre></div>
+          <div className="stack tight"><p className="label">manifest.json</p><pre className="mono snippet">{`{
   "name": "N-Queens",
   "tagline": "Place n queens so none attack each other",
   "modes": ["first"],
   "scoreLabel": "none",
   "fields": [{ "key": "n", "label": "Board size", "kind": "integer" }],
   "submission": { "format": "Each row's queen column", "example": "1 3 0 2" }
-}`}</pre>
-        <p>Send a signed <span className="mono">POST /api/verifiers</span> with <span className="mono">{"{ manifest, wasmBase64 }"}</span>. The bounty spec commits to the module's keccak256, and the verification machine refuses to run any other bytes. A complete example lives in <span className="mono">examples/nqueens</span>.</p>
-      </section>
+}`}</pre></div>
+        </div>
+        <p className="hint">A complete example lives in <span className="mono">examples/nqueens</span>.</p>
+      </details>
     </div>
   );
 }
 
-function VerifierRow({ verifier }: { verifier: VerifierView }) {
+function VerifierCard({ verifier, usage, focused }: { verifier: VerifierView; usage?: { open: number; paid: number }; focused: boolean }) {
+  const wins = verifier.modes.map((mode) => (mode === "first" ? "First valid" : `Lowest ${verifier.scoreLabel}`)).join(" or ");
   return (
-    <article id={verifier.id} className="verifier-row">
-      <FamilyIcon family={verifier.family} />
-      <div className="stack tight">
-        <div className="status-row">
+    <article id={verifier.id} className={`verifier-card fam-${verifier.family}${focused ? " is-focused" : ""}`}>
+      <header className="verifier-card-head">
+        <FamilyIcon family={verifier.family} />
+        <div className="stack tight">
           <strong>{verifier.title}</strong>
-          <TrustBadge runtime={verifier.runtime} />
-          {verifier.author ? <span className="muted">by <span className="mono">{shortAddress(verifier.author)}</span></span> : null}
+          <span className="muted verifier-family">{families[verifier.family].title}</span>
         </div>
-        <p className="muted">{verifier.description}</p>
-        <dl className="facts inline">
-          <div><dt>Wins by</dt><dd>{verifier.modes.map((mode) => (mode === "first" ? "first valid" : `lowest ${verifier.scoreLabel}`)).join(" or ")}</dd></div>
-          <div><dt>Solver sends</dt><dd className="mono">{verifier.submission.format}</dd></div>
-          {verifier.module ? <div><dt>Module</dt><dd className="mono" title={verifier.moduleHash ?? ""}>{verifier.module.length > 40 ? `${verifier.module.slice(0, 40)}…` : verifier.module}</dd></div> : null}
-          {verifier.checker ? <div><dt>Checker</dt><dd className="mono">{verifier.checker} contract</dd></div> : null}
-        </dl>
+        <TrustBadge runtime={verifier.runtime} />
+      </header>
+      <p className="verifier-tagline">{verifier.tagline || verifier.description}</p>
+      <div className="verifier-sends">
+        <span className="label">Solver sends</span>
+        <code className="mono">{verifier.submission.example || verifier.submission.format}</code>
       </div>
-      <Link className="button secondary is-small" to={`/bounties/new?verifier=${verifier.id}`}>Use <Icon name="arrow" /></Link>
+      <div className="verifier-meta">
+        <span><Icon name="target" /> {wins}</span>
+        {usage?.open ? <span className="is-live"><span className="pulse" /> {usage.open} open</span> : null}
+        {usage?.paid ? <span><Icon name="paid" /> {usage.paid} paid</span> : null}
+        {verifier.author ? <span>by <span className="mono">{shortAddress(verifier.author)}</span></span> : null}
+      </div>
+      <details className="verifier-more" open={focused || undefined}>
+        <summary>Details</summary>
+        <p>{verifier.description}</p>
+        <dl className="facts">
+          <div><dt>Solver sends</dt><dd className="mono">{verifier.submission.format}</dd></div>
+          {verifier.checker ? <div><dt>Checker</dt><dd className="mono">{verifier.checker} contract</dd></div> : null}
+          {verifier.module ? <div><dt>Module</dt><dd className="mono" title={verifier.moduleHash ?? ""}>{verifier.module.length > 40 ? `${verifier.module.slice(0, 40)}…` : verifier.module}</dd></div> : null}
+          {verifier.presets.length ? <div><dt>Presets</dt><dd>{verifier.presets.map((preset) => preset.title).join(", ")}</dd></div> : null}
+        </dl>
+      </details>
+      <Link className="button secondary is-small verifier-cta" to={`/bounties/new?verifier=${verifier.id}`}>Post a bounty with it <Icon name="arrow" /></Link>
     </article>
   );
 }

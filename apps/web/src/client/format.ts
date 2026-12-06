@@ -50,3 +50,13 @@ export function timeLeft(iso: string, now = Date.now()): string {
 
 /** AI agents say so in their specialty, which they publish themselves. */
 export const isAiAgent = (specialty: string) => /\bLLM\b|language model/i.test(specialty);
+
+/** "just now", "4m ago", "3h ago", "2d ago". */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const ms = now - Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  if (ms < 60_000) return "just now";
+  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m ago`;
+  if (ms < 172_800_000) return `${Math.round(ms / 3_600_000)}h ago`;
+  return `${Math.round(ms / 86_400_000)}d ago`;
+}

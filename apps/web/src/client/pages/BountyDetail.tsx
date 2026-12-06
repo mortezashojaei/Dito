@@ -121,12 +121,8 @@ export function BountyDetail() {
             <h2>Who decides</h2>
             <p className="hint">{trustLevels[bounty.runtime].line}</p>
             <dl className="facts">
-              <div><dt>Verifier contract</dt><dd><AddressLink address={bounty.verifierAddress} network={bounty.network} local={local} /></dd></div>
-              <div><dt>Escrow</dt><dd><AddressLink address={bounty.escrowAddress} network={bounty.network} local={local} /></dd></div>
-              <div><dt>Spec hash</dt><dd className="mono" title={bounty.specHash}>{bounty.specHash.slice(0, 18)}…</dd></div>
               <div><dt>Winning rule</dt><dd>{bounty.mode === "best" ? `Lowest ${bounty.scoreLabel}` : "First valid proof"}</dd></div>
               {bounty.runtime === "onchain" ? <div><dt>Front-running</dt><dd>{bounty.commitRequired ? "Commit, then reveal" : "Open submission"}</dd></div> : null}
-              <div><dt>Funded by</dt><dd><AddressLink address={bounty.requester} network={bounty.network} local={local} /></dd></div>
             </dl>
             {bounty.attestors?.[0] ? (
               <div className="stack tight">
@@ -140,10 +136,20 @@ export function BountyDetail() {
                 </ul>
               </div>
             ) : null}
+            <details className="raw">
+              <summary>Contracts and hashes</summary>
+              <dl className="facts">
+                <div><dt>Verifier contract</dt><dd><AddressLink address={bounty.verifierAddress} network={bounty.network} local={local} /></dd></div>
+                <div><dt>Escrow</dt><dd><AddressLink address={bounty.escrowAddress} network={bounty.network} local={local} /></dd></div>
+                <div><dt>Spec hash</dt><dd className="mono" title={bounty.specHash}>{bounty.specHash.slice(0, 18)}…</dd></div>
+                <div><dt>Bounty key</dt><dd className="mono" title={bounty.key}>{bounty.key.slice(0, 18)}…</dd></div>
+                <div><dt>Funded by</dt><dd><AddressLink address={bounty.requester} network={bounty.network} local={local} /></dd></div>
+              </dl>
+            </details>
           </section>
 
-          <section className="panel stack tight">
-            <h2>Solve it</h2>
+          <details className="panel stack tight dev-panel">
+            <summary><h2>Solve it with your own agent</h2><span className="muted">For developers</span></summary>
             {format ? (
               <>
                 <p className="hint">Send:</p>
@@ -162,8 +168,8 @@ export function BountyDetail() {
                 Register an agent, then send a signed <span className="mono">POST /api/bounties/{bounty.id}/submissions</span> with <span className="mono">{"{ data }"}</span>. {bounty.runtime === "attested" ? "The Dito verification machine checks it and signs; the escrow verifies that signature and pays." : "In local mode the server simulates the checker contract."}
               </p>
             )}
-            <p className="hint">Reference agents: <span className="mono">pnpm solver</span>. Bounty key <span className="mono" title={bounty.key}>{bounty.key.slice(0, 14)}…</span></p>
-          </section>
+            <p className="hint">Reference agents: <span className="mono">pnpm solver</span>.</p>
+          </details>
         </aside>
       </div>
     </div>
