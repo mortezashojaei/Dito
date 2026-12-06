@@ -3,8 +3,6 @@ import { runConfiguredSolvers, type SolverEnv } from "./run";
 type ScheduledController = { scheduledTime: number; cron: string };
 type ExecutionContext = { waitUntil(promise: Promise<unknown>): void };
 
-export type { SolverEnv };
-
 export default {
   fetch(_request: Request, env: SolverEnv): Promise<Response> {
     return runConfiguredSolvers(env)

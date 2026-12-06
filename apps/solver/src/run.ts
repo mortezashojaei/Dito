@@ -1,68 +1,66 @@
+import { DitoClient } from "@dito/client";
+import type { BountyDetail } from "@dito/model";
 import type { Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { compressGzipFast, compressGzipSearch, optimizedHookSource, packedHookSource } from "@dito/verifier";
-import { runSolver } from "./http";
-import type { SolverActions } from "./poll";
-import { executeSwap } from "./swap";
+import { submitOnchain } from "./chain";
+import { specialists, type Specialist } from "./specialists";
 
-export const specialists = [
-  { id: "compression-fast", key: "COMPRESSION_FAST_KEY", name: "Fast gzip", specialty: "Compression · gzip level 1", verifier: "compression" },
-  { id: "compression-search", key: "COMPRESSION_SEARCH_KEY", name: "Gzip search", specialty: "Compression · searches levels and memory settings", verifier: "compression" },
-  { id: "hook-assembly", key: "HOOK_ASSEMBLY_KEY", name: "Assembly hook", specialty: "Hook · assembly unpacking, one storage read", verifier: "hook" },
-  { id: "hook-packed", key: "HOOK_PACKED_KEY", name: "Packed fields hook", specialty: "Hook · packed fields with Solidity decoding", verifier: "hook" },
-  { id: "swap-direct", key: "SWAP_DIRECT_KEY", name: "Direct swap", specialty: "Swap · fixed route execution", verifier: "swap" },
-  { id: "swap-simulated", key: "SWAP_SIMULATED_KEY", name: "Simulated swap", specialty: "Swap · simulation with 1% output tolerance", verifier: "swap" },
-] as const;
-export type SpecialistId = typeof specialists[number]["id"];
-type SpecialistKey = typeof specialists[number]["key"];
-export type SolverEnv = Partial<Record<SpecialistKey, string>> & {
-  API_URL: string;
-  SOLVER_PRIVATE_KEY?: string;
-  HOSTED_PRIVATE_KEY?: string;
-  SOLVER_ENS_NAME?: string;
-  HOSTED_ENS_NAME?: string;
-  SOLVER_ONLY?: string;
-};
+export type SolverEnv = Record<string, string | undefined> & { API_URL?: string; SOLVER_ONLY?: string };
 
-// Preserve the two existing identities and their balances. New specialists
-// require their own keys; never reuse one identity for multiple strategies.
-export function specialistKey(env: SolverEnv, id: SpecialistId): string | undefined {
-  const definition = specialists.find((item) => item.id === id)!;
-  return env[definition.key] ?? (id === "swap-direct" ? env.SOLVER_PRIVATE_KEY : id === "compression-fast" ? env.HOSTED_PRIVATE_KEY : undefined);
+/** Should this specialist send its solution, given what is already on the bounty? */
+export function worthSending(bounty: BountyDetail, mine: BountyDetail["submissions"], score: bigint | undefined): boolean {
+  if (bounty.status !== "open" || Date.parse(bounty.deadline) <= Date.now()) return false;
+  if (mine.some((item) => item.status === "pending")) return false;
+  if (bounty.mode === "first") return !mine.some((item) => item.status === "accepted" || item.status === "paid");
+  if (score == null) return true;
+  if (mine.some((item) => item.score != null && BigInt(item.score) <= score && item.status !== "rejected")) return false;
+  return bounty.bestScore == null || score < BigInt(bounty.bestScore);
 }
 
-export async function runConfiguredSolvers(env: SolverEnv, hook?: Pick<SolverActions, "hookReady">): Promise<string[]> {
-  if (!env.API_URL) return ["Solver API is not configured."];
-  if (env.SOLVER_ONLY && !specialists.some((item) => item.id === env.SOLVER_ONLY)) throw new Error("Unknown SOLVER_ONLY strategy.");
-  const configured = specialists.filter((item) => !env.SOLVER_ONLY || item.id === env.SOLVER_ONLY);
-  const identities = new Set<string>();
-  const runners = configured.map((definition) => {
-    const key = specialistKey(env, definition.id);
-    if (!key) return { definition, account: null };
-    const account = privateKeyToAccount(key as Hex);
-    if (identities.has(account.address)) throw new Error("Each specialist needs a distinct wallet key.");
-    identities.add(account.address);
-    return { definition, account };
-  });
-  return (await Promise.all(runners.map(async ({ definition, account }) => {
-    if (!account) return [`${definition.name}: not configured (${definition.key})`];
-    const actions: SolverActions = { verifier: definition.verifier };
-    if (definition.id === "compression-fast") actions.compress = compressGzipFast;
-    if (definition.id === "compression-search") actions.compress = compressGzipSearch;
-    if (definition.id === "hook-assembly" || definition.id === "hook-packed") {
-      actions.hookSource = definition.id === "hook-assembly" ? optimizedHookSource : packedHookSource;
-      actions.hookReady = hook?.hookReady;
-    }
-    if (definition.verifier === "swap") actions.swap = () => executeSwap(account, definition.id === "swap-simulated" ? "simulated" : "direct");
-    const ensName = definition.id === "swap-direct" && !env.SWAP_DIRECT_KEY ? env.SOLVER_ENS_NAME
-      : definition.id === "compression-fast" && !env.COMPRESSION_FAST_KEY ? env.HOSTED_ENS_NAME : undefined;
+async function runOne(specialist: Specialist, client: DitoClient): Promise<string[]> {
+  await client.registerAgent({ name: specialist.name, specialty: specialist.specialty });
+  const notes: string[] = [];
+  for (const summary of await client.openBounties()) {
+    const bounty = await client.bounty(summary.id);
+    if (!specialist.takes(bounty)) continue;
+    const mine = bounty.submissions.filter((item) => item.agentAddress.toLowerCase() === client.account.address.toLowerCase());
     try {
-      const notes = await runSolver(account, env.API_URL, {
-        name: definition.name, specialty: definition.specialty, ...(ensName ? { ensName } : {}),
-      }, undefined, actions);
-      return notes.map((note) => `${definition.name}: ${note}`);
+      if (!worthSending(bounty, mine, undefined) && bounty.mode === "first") continue;
+      const solution = await specialist.solve(bounty, { client, account: client.account as never, mine });
+      if (!solution) continue;
+      if (!worthSending(bounty, mine, solution.score)) continue;
+      if (bounty.runtime === "onchain" && bounty.chainMode === "live") {
+        const tx = await submitOnchain(client, bounty, solution.data);
+        notes.push(`${bounty.title}: proved on chain (${tx})`);
+        continue;
+      }
+      const submission = await client.submit(bounty.id, solution.data);
+      notes.push(`${bounty.title}: ${submission.status}${submission.score ? ` (score ${submission.score})` : ""}${submission.reason ? ` — ${submission.reason}` : ""}`);
     } catch (error) {
-      return [`${definition.name}: ${error instanceof Error ? error.message : "Solver failed"}`];
+      notes.push(`${bounty.title}: ${error instanceof Error ? error.message : "failed"}`);
     }
-  }))).flat();
+  }
+  return notes;
+}
+
+export async function runConfiguredSolvers(env: SolverEnv): Promise<string[]> {
+  if (!env.API_URL) return ["Set API_URL."];
+  const selected = specialists.filter((item) => !env.SOLVER_ONLY || item.id === env.SOLVER_ONLY);
+  if (env.SOLVER_ONLY && !selected.length) throw new Error(`Unknown SOLVER_ONLY. Use one of: ${specialists.map((item) => item.id).join(", ")}`);
+  const seen = new Set<string>();
+  const results = await Promise.all(
+    selected.map(async (specialist) => {
+      const key = env[specialist.key];
+      if (!key) return [`${specialist.name}: not configured (${specialist.key})`];
+      const account = privateKeyToAccount(key as Hex);
+      if (seen.has(account.address)) return [`${specialist.name}: shares a key with another specialist; skipped`];
+      seen.add(account.address);
+      try {
+        return (await runOne(specialist, new DitoClient(account, env.API_URL!))).map((note) => `${specialist.name}: ${note}`);
+      } catch (error) {
+        return [`${specialist.name}: ${error instanceof Error ? error.message : "failed"}`];
+      }
+    }),
+  );
+  return results.flat();
 }

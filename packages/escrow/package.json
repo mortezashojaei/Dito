@@ -1,8 +1,0 @@
-{
-  "name": "@dito/escrow",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "viem": "^2.45.0"
-  }
-}

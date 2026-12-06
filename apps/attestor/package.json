@@ -1,0 +1,24 @@
+{
+  "name": "@dito/attestor",
+  "private": true,
+  "type": "module",
+  "description": "An independent Dito attestor: re-runs verifier modules and signs verdicts.",
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dito/chain": "workspace:*",
+    "@dito/client": "workspace:*",
+    "@dito/model": "workspace:*",
+    "@dito/verifiers": "workspace:*",
+    "viem": "^2.45.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

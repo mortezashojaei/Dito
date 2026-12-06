@@ -1,0 +1,9 @@
+{
+  "name": "N-Queens",
+  "tagline": "Place n queens so none attack each other",
+  "description": "A community verifier written in AssemblyScript. The WASM module reads the board size and checks every pair of queens for a shared column or diagonal.",
+  "modes": ["first"],
+  "scoreLabel": "none",
+  "fields": [{ "key": "n", "label": "Board size", "kind": "integer", "help": "Between 1 and 64." }],
+  "submission": { "format": "Each row's queen column, separated by spaces", "example": "1 3 0 2" }
+}

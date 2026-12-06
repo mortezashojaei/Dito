@@ -1,0 +1,12 @@
+{
+  "name": "@dito/contracts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "forge build && node script/export.mjs",
+    "test:sol": "forge test"
+  },
+  "dependencies": {
+    "viem": "^2.45.0"
+  }
+}

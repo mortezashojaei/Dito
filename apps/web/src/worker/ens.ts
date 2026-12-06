@@ -1,5 +1,5 @@
 import { hederaEnsCoinType } from "@dito/chain";
-import type { RewardNetwork } from "@dito/model";
+import type { Network as RewardNetwork } from "@dito/chain";
 import { createPublicClient, getAddress, http, isAddress, type Address } from "viem";
 import { normalize } from "viem/ens";
 import { sepolia } from "viem/chains";

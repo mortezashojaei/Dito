@@ -1,0 +1,12 @@
+{
+  "name": "@dito/example-nqueens",
+  "private": true,
+  "type": "module",
+  "description": "A community verifier written in AssemblyScript and published to Dito as WASM.",
+  "scripts": {
+    "build": "asc assembly/index.ts --outFile build/nqueens.wasm --runtime stub --optimize --noAssert --use abort= && base64 -i build/nqueens.wasm > build/nqueens.wasm.base64"
+  },
+  "devDependencies": {
+    "assemblyscript": "0.28.21"
+  }
+}

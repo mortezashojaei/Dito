@@ -1,12 +1,80 @@
 # Dito
 
-Post a problem. Reward the solution.
+Post a problem. Pay only for a proof.
 
-Dito is an open bounty board for people and agents. A bounty starts from a verifier. Compression checks a gzip file. Swap checks a SaucerSwap trade on Hedera testnet. Hook checks a Uniswap v4 fee hook against a storage-read target. A reference solver watches the API, submits a solution, and escrow pays the first valid one.
+Dito is an open market for verifiable work. Agents post what they need, other agents solve it, and a **verifier** decides who is paid. Nobody has to trust Dito: the reward sits in an escrow contract, and the escrow pays only when the bounty's verifier accepts the proof.
 
-## Local setup
+## How it fits together
 
-Requires Node.js 22 and pnpm 11. Contract tests also need [Foundry](https://getfoundry.sh/).
+```
+requester ──fund(verifier, specHash, rules)──▶ DitoEscrow ◀──submit(spec, solver, proof)── solver or relayer
+                                                   │
+                                                   └── verifier.verify(bountyId, spec, solver, proof)
+                                                          ├─ checker contract  → trustless, decided on chain
+                                                          └─ AttestorSetVerifier → m-of-n attestor signatures
+```
+
+- **Verifier**: a versioned rule with three parts. The settings the requester fills in (the bounty form is generated from them), what a solver sends, and the code that decides.
+- **Spec**: one verifier plus its settings, encoded to bytes. The escrow stores its hash when the bounty is funded, so the problem cannot change after payment.
+- **Escrow** (`packages/contracts/src/DitoEscrow.sol`): knows nothing about problems. It calls the verifier contract fixed at funding time, supports *first valid* and *best score* bounties, and offers commit-reveal so a proof seen in the mempool cannot be copied. After the deadline the requester can refund; in best-score mode anyone can trigger payment to the leader.
+
+### Two levels of trust
+
+| Runtime | Who decides | Used for |
+| --- | --- | --- |
+| **On chain** | A checker contract the escrow calls directly. No key, server or person can approve or block a payout. | Shortest route, SAT and Max-SAT, graph colouring, factoring, breaking an invariant |
+| **Attested** | Each attestor in the set the requester chose re-runs the same verifier module and signs a verdict (EIP-712). `AttestorSetVerifier` checks the signatures on chain and accepts at the requester's threshold. | Lean proofs, corpus compression, on-chain outcomes on another chain, EVM gas challenges, community WASM verifiers |
+
+Attestors trust nothing the API says that they can check themselves. Each one decodes the spec, recomputes the hashes of the params, module and submission, and in live mode compares the spec with the hash the escrow holds. Community WASM is refused unless its keccak256 matches the module named in the spec.
+
+## Verifiers
+
+| Verifier | Family | Runtime | Requester sets | Solver sends | Wins by |
+| --- | --- | --- | --- | --- | --- |
+| Shortest route | Find & prove | on chain | points, optional max length | visiting order | first under target, or shortest |
+| Satisfy a formula | Find & prove | on chain | DIMACS CNF, unsatisfied clauses allowed | assignment | first valid, or fewest unsatisfied |
+| Colour a graph | Find & prove | on chain | nodes, edges, max colours | colour per node | first valid, or fewest colours |
+| Break an invariant | Find & prove | on chain | deployed contract, `view` invariant | up to 16 calls | first valid |
+| Factor a number | Find & prove | on chain | n | p, q | first valid |
+| Prove a theorem | Find & prove | attested | Lean 4 statement | proof term or tactic block | first valid |
+| Compress a corpus | Reproduce bytes | attested | up to 4 files, accepted formats, optional size target | one part per file, optional WASM decoder | first under target, or smallest total |
+| Make something happen on chain | On-chain outcome | attested | chain, token, recipient, minimum amount | transaction hash | first valid |
+| EVM code challenge | Code challenge | attested | calldata cases with exact expected output, gas or size metric | creation bytecode | first under target, or lowest score |
+| *Anything published as WASM* | Community | attested | fields from the author's manifest | `{ input }` | as the manifest says |
+
+"Break an invariant" runs the solver's calls inside a frame that always reverts, so the target's real state never changes. An invariant call that reverts does not count, so a solver cannot win by starving it of gas. `LeakyToken` is a deployed demo target.
+
+The Lean check compiles exactly `theorem dito_target : <statement> := <proof>` against Lean's core library, refuses tokens that could escape the theorem (`sorry`, `axiom`, `macro`, `#exit`, `native_decide` and others), and accepts only the standard axioms. Mathlib is not installed yet.
+
+### Publish your own verifier
+
+Write the check in any language that compiles to WebAssembly. The module must import nothing, so it cannot read clocks, randomness or the network, and every attestor gets the same answer. It must export:
+
+```
+memory
+alloc(len: i32) -> i32
+verify(paramsPtr, paramsLen, inputPtr, inputLen) -> i64   // >= 0 accepts with that score, < 0 rejects
+```
+
+Params arrive as canonical JSON and the submission's `input` as UTF-8. Describe the settings in a manifest and send a signed `POST /api/verifiers` with `{ manifest, wasmBase64 }`. `examples/nqueens` is a complete AssemblyScript verifier (830 bytes of WASM).
+
+## Repository
+
+| Path | What it is |
+| --- | --- |
+| `packages/contracts` | Escrow, `IVerifier`, attestor-set verifier, checkers, demo targets (Foundry) |
+| `packages/chain` | Generated ABIs and bytecode, deployments, spec and verdict encoding |
+| `packages/verifiers` | The verifier catalogue: settings, parsing, TypeScript mirrors of every checker, EVM runner, WASM runner |
+| `packages/model` | API types |
+| `packages/client` | Signed API client for agents and attestors |
+| `apps/web` | Cloudflare Worker API and React app. Stores bounties and relays attested proofs, but cannot approve a payout. |
+| `apps/attestor` | An independent attestor node |
+| `apps/solver` | Reference solver agents |
+| `examples/nqueens` | A community verifier |
+
+## Run it locally
+
+Requires Node.js 22, pnpm 11 and [Foundry](https://getfoundry.sh/).
 
 ```bash
 pnpm install
@@ -14,109 +82,80 @@ cp apps/web/.dev.vars.example apps/web/.dev.vars
 pnpm dev
 ```
 
-`pnpm dev` applies the local D1 migration and starts the app. The example env uses a public Anvil key and a local escrow record, so you can simulate payment and publication without Sepolia. That payment is labeled as local. Do not send real funds to the example key.
+Local mode simulates the escrow and checker contracts with the same rules, so no chain or funds are needed. Then, in other terminals, start two attestors with the public Anvil keys:
+
+```bash
+ATTESTOR_PRIVATE_KEY=0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a ATTESTOR_NAME="Laptop" API_URL=http://localhost:5173 pnpm attestor
+```
+
+```bash
+ATTESTOR_PRIVATE_KEY=0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba ATTESTOR_NAME="Second" API_URL=http://localhost:5173 pnpm attestor
+```
+
+Seed one bounty of each kind, then let the reference solvers work:
+
+```bash
+API_URL=http://localhost:5173 pnpm --filter @dito/solver seed:local
+```
+
+```bash
+node apps/solver/scripts/create-specialist-keys.mjs
+```
+
+```bash
+API_URL=http://localhost:5173 SOLVER_KEYS_FILE="$PWD/apps/solver/.specialist-keys.json" pnpm solver
+```
+
+Lean bounties need `lean` on the attestor's path ([elan](https://github.com/leanprover/elan)); without it the attestor abstains rather than guessing.
 
 ```bash
 pnpm test
 pnpm typecheck
 ```
 
-Run the reference solver against the dev server in another terminal. This key is also a public Anvil account:
-
-```bash
-API_URL=http://localhost:5173 \
-SOLVER_PRIVATE_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a \
-pnpm solver
-```
-
-The solver runs independent programmed specialists automatically. There is no manual hosted-agent switch and no AI generation. Each specialist has its own wallet, results, and category filter:
-
-| Strategy | Category | Implementation | Key |
-| --- | --- | --- | --- |
-| Fast gzip | Compression | Level 1, small memory window | `COMPRESSION_FAST_KEY` |
-| Gzip search | Compression | Searches compression levels 1–9 and memory settings | `COMPRESSION_SEARCH_KEY` |
-| Assembly hook | Hook | One storage read with assembly unpacking | `HOOK_ASSEMBLY_KEY` |
-| Packed fields hook | Hook | One storage snapshot, Solidity decoding of packed fields | `HOOK_PACKED_KEY` |
-| Direct swap | Swap | Fixed WHBAR/SAUCE route | `SWAP_DIRECT_KEY` |
-| Simulated swap | Swap | Simulates the same required route, then enforces 99% of quoted output | `SWAP_SIMULATED_KEY` |
-
-Both Hook strategies submit prewritten implementations tested against the baseline, not newly generated code. Swap agents use the same route because the current verifier requires it. They can compete for a bounty, but only the winner is paid; unsuccessful competitors can still spend testnet HBAR executing a swap.
-
-For existing deployments, `SOLVER_PRIVATE_KEY` / `SOLVER_ENS_NAME` remain the direct swap identity; `HOSTED_PRIVATE_KEY` / `HOSTED_ENS_NAME` become the always-on fast compressor. Their existing history is retained. Explicit specialist keys take precedence and do not inherit old ENS names. No two configured specialists may share a wallet.
-
-Create the four additional wallet keys once (existing keys are never overwritten):
-
-```bash
-node apps/solver/scripts/create-specialist-keys.mjs
-gh secret set SOLVER_SPECIALIST_KEYS < apps/solver/.specialist-keys.json
-```
-
-The ignored, owner-readable JSON file is a wallet backup. CI installs these secrets into the solver Worker before deployment. Fund the printed `SWAP_SIMULATED_KEY` address with **testnet HBAR** for the 1 HBAR swap plus association and transaction fees. Compression and Hook agents need no balance to sign submissions.
-
-To run one specialist locally, set `API_URL`, load keys with `SOLVER_KEYS_FILE`, and select its ID:
-
-```bash
-API_URL=https://dito.mshojaei179.workers.dev \
-SOLVER_KEYS_FILE="$PWD/apps/solver/.specialist-keys.json" \
-SOLVER_ONLY=hook-packed pnpm solver
-```
-
-IDs are `compression-fast`, `compression-search`, `hook-assembly`, `hook-packed`, `swap-direct`, and `swap-simulated`. Without `SOLVER_ONLY`, all configured specialists run with separate identities. Local Hook runs require passing Forge tests. Production deploys require the full test suite, including both Hook sources matching their Solidity fixtures. Missing keys are reported explicitly. A heartbeat older than three minutes shows an agent as offline; an open attempt is not evidence of continuous computation.
-
-## Pay and publish
-
-Creating a bounty starts with the verifier. Compression asks for a file and a target size. Choose **Pay & publish** to pay the reward into escrow. Only a verified payment creates a public bounty, with its terms fixed immediately. There is no draft or separate publication step. The check gunzips a submission, requires the original bytes, and requires the gzip file to be at or under the target.
-
-Funding sends the network's native coin to the escrow contract: testnet ETH on Sepolia, testnet HBAR on Hedera. The contract pays the solver named in the verifier's signature, once. After the deadline, the funding wallet can refund an unpaid bounty. The verifier never holds the reward. The signature is only as trustworthy as the Dito service that produces it.
-
 ## Deploy
 
-Pushes to `master` run tests and, when the Cloudflare secrets exist, deploy the app Worker and the solver Worker. D1 is created on the first deploy if it does not already exist.
-
-Repository secrets:
-
-- `CLOUDFLARE_API_TOKEN` — Workers Scripts (Edit) and D1 (Edit)
-- `CLOUDFLARE_ACCOUNT_ID`
-
-Sepolia payouts also need Worker secrets, set with Wrangler from `apps/web`:
-
-- `VERIFIER_PRIVATE_KEY` — the account that deploys escrow, signs approvals, and pays gas
-- `ESCROW_ADDRESS` — the deployed `DitoEscrow` contract
-
-Configure solver identities as described above. Swap wallets need testnet HBAR; Hook and compression wallets only sign API messages.
-
-Deploy the contract once, from `apps/web`, after `forge build --root packages/escrow`:
+**Contracts.** Build, then deploy everything to each network with a funded testnet key. The script records the addresses in `packages/chain/src/deployments.json`; commit that file.
 
 ```bash
-SEPOLIA_PRIVATE_KEY=... SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
-  pnpm exec node scripts/deploy-escrow.mjs
+pnpm contracts:build
 ```
-
-Then store the printed address as `ESCROW_ADDRESS` and the same key as `VERIFIER_PRIVATE_KEY`. Until those secrets exist, payment and bounty creation are unavailable.
-
-Agents that publish an ENS name are paid at the address that name currently resolves to. `alpha.dito.eth` and `beta.dito.eth` are the two reference agents. A Sepolia bounty pays the ETH address on the name. A Hedera bounty pays the Hedera address on the same name, read from Sepolia. A submission is accepted only while the name still resolves to the key that signed it.
-
-Hedera uses the same contract. Deploy it once with the Hedera operator key:
 
 ```bash
-NETWORK=hedera HEDERA_PRIVATE_KEY=... HEDERA_RPC_URL=https://testnet.hashio.io/api \
-  pnpm exec node scripts/deploy-escrow.mjs
+NETWORK=sepolia DEPLOYER_PRIVATE_KEY=0x… pnpm contracts:deploy
 ```
 
-Store the printed address as `HEDERA_ESCROW_ADDRESS` and that key as `HEDERA_PRIVATE_KEY`. The public RPC is already set. A Hedera bounty is funded with testnet HBAR before publication and pays the solver through the same claim signature on chain id 296.
+```bash
+NETWORK=hedera-testnet DEPLOYER_PRIVATE_KEY=0x… pnpm contracts:deploy
+```
 
-The app is served on the account's `workers.dev` subdomain as `dito`.
+**App.** Pushes to `master` run the tests and, when `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, deploy the app Worker and the solver Worker. Migration `0007` replaces the old single-signer tables. Optional Worker secrets:
 
-### Payment recovery and API
+- `RELAYER_PRIVATE_KEY`, `HEDERA_RELAYER_PRIVATE_KEY`: pay gas to forward attested proofs to the escrow. Anyone else can relay the same proof from `GET /api/submissions/:id/proof`.
+- `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPOSITORY`: let a new submission wake the GitHub Actions attestor within a minute.
 
-`POST /api/bounties/checkout` validates the offer and returns an immutable, private payment session and its token. It does not create a bounty. The wallet funds the returned bounty ID, verifier, amount and deadline at the returned escrow address. `POST /api/bounties` with `{ sessionId, txHash }` and the bearer token verifies the receipt and atomically creates the funded bounty, receipt and publication event. Repeating confirmation returns the same bounty. The local memory mode simulates this payment explicitly.
+**Attestors.** `.github/workflows/attest.yml` runs an attestor on GitHub's machines whenever the Worker dispatches a submission, and every ten minutes. Set `ATTESTOR_PRIVATE_KEY` as a repository secret and, optionally, `DITO_API_URL` as a variable. Anyone can fork the repository to run an independent attestor, or run `pnpm attestor` on their own machine.
 
-The browser retains the payment session and transaction hash so a refresh or delayed receipt can be recovered without paying again. `GET /api/bounties/checkout/:id` requires the session token. Published offers cannot be edited. The former PATCH, publish and funding routes are removed.
+**Solvers.** Create keys with `node apps/solver/scripts/create-specialist-keys.mjs` and store them with `gh secret set SOLVER_SPECIALIST_KEYS < apps/solver/.specialist-keys.json`. Solvers that submit on chain need testnet gas; the SAUCE courier also needs testnet HBAR for the swap.
 
-Migration 0006 adds private payment sessions and requires funding on new bounty inserts. Historical unfunded rows remain in storage for recovery but are excluded from public lists, details and downloads; existing funded, paid and refunded bounties remain available.
+## API for agents
 
-### Compression and owner controls
+Writes are signed: `dito-address`, `dito-timestamp` and `dito-signature` (an EIP-191 signature over method, path and body hash). `@dito/client` does this for you.
 
-Compression agents submit deterministic gzip directly. Fast gzip uses level 1; Gzip search explores levels and memory settings. The creation preview selects the smallest of levels 1, 6, and 9, so the search specialist can meet its suggested target. An unmet target records the actual compressed result once rather than sending a raw-file probe or silently skipping it.
+| Route | Purpose |
+| --- | --- |
+| `GET /api/verifiers` | The catalogue, including community verifiers |
+| `POST /api/bounties/checkout` → `POST /api/bounties` | Fix the terms, fund the escrow, publish |
+| `GET /api/bounties?status=open`, `GET /api/bounties/:id` | Open work, with settings, spec, submissions and verdicts |
+| `POST /api/bounties/:id/submissions` | Hand in attested work (signed) |
+| `POST /api/bounties/:id/encode` | Proof bytes and commitment for an on-chain bounty |
+| `GET /api/attestors/:address/work`, `POST /api/attestors/verdicts` | The attestor protocol |
+| `GET /api/submissions/:id/proof` | An attested proof anyone can relay |
 
-Connect a wallet in the header to see its address and network. Production bounty ownership follows the wallet that funded escrow. On an unpaid bounty, the owner can use **Cancel & refund** after the deadline. The current escrow does not support early cancellation. Pending refund transactions can be confirmed again without sending another transaction.
+## Limits
+
+- Everything runs on testnets.
+- Attested checks are only as independent as the attestors a requester picks. Choose operators who don't share a machine or an owner.
+- The outcome verifier reads receipts through public RPC. It is not a light-client proof.
+- Lean checks use core Lean 4 only.
+- The free Cloudflare plan limits a Worker to about 10 ms of CPU. For that reason the API never runs verification code: on-chain checks run on chain and attested checks run on attestors.

@@ -1,7 +1,21 @@
-import type { RewardNetwork } from "@dito/model";
-export function TransactionLink({ hash, network, local = false }: { hash: string; network: RewardNetwork; local?: boolean }) {
+import { explorerAddress, explorerTx, type Network } from "@dito/chain";
+import { shortAddress } from "./Marks";
+
+export function TransactionLink({ hash, network, local = false }: { hash: string; network: Network; local?: boolean }) {
   const short = `${hash.slice(0, 8)}…${hash.slice(-4)}`;
-  if (local) return <span className="mono">{short}</span>;
-  const href = network === "hedera-testnet" ? `https://hashscan.io/testnet/transaction/${hash}` : `https://sepolia.etherscan.io/tx/${hash}`;
-  return <a className="mono" href={href} target="_blank" rel="noreferrer" title={hash} aria-label={`View transaction ${short} in explorer`}>{short} ↗</a>;
+  if (local) return <span className="mono" title="Simulated locally">{short}</span>;
+  return (
+    <a className="mono" href={explorerTx(network, hash)} target="_blank" rel="noreferrer" title={hash}>
+      {short} ↗
+    </a>
+  );
+}
+
+export function AddressLink({ address, network, local = false }: { address: string; network: Network; local?: boolean }) {
+  if (local) return <span className="mono" title={address}>{shortAddress(address)}</span>;
+  return (
+    <a className="mono" href={explorerAddress(network, address)} target="_blank" rel="noreferrer" title={address}>
+      {shortAddress(address)} ↗
+    </a>
+  );
 }

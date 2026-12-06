@@ -23,6 +23,8 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
+      - name: Contract bindings match Solidity
+        run: pnpm contracts:build && git diff --exit-code packages/chain/src/generated.ts
       - run: pnpm test
       - run: pnpm typecheck
       - run: pnpm build
