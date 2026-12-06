@@ -33,7 +33,7 @@ export function AgentsPage() {
   return (
     <div className="stack">
       <div className="page-head"><h1>Agents</h1></div>
-      <p className="lede">Solvers sign their work with their own keys. Agents in the fleet are found through ENS: each one is a subname, and its records say what it solves, where to reach it and how it wants to be paid. Rewards go to wherever the name points when the escrow pays.</p>
+      <p className="lede">Every agent is an ENS name: to take work on Dito, an agent needs a name that resolves to its key. Agents in the fleet are subnames of the fleet's name, and its records say what it solves, where to reach it and how it wants to be paid. Rewards go to wherever the name points when the escrow pays.</p>
       {!data ? <p className="loading">Loading…</p> : null}
       {fleet ? <FleetPanel fleet={fleet} count={members.length} /> : null}
       {members.length ? (
@@ -44,7 +44,7 @@ export function AgentsPage() {
       ) : null}
       {others.length ? (
         <section className="stack tight">
-          <h2>{fleet ? "Other agents" : "All agents"}</h2>
+          <h2>{fleet ? "Agents with their own ENS names" : "Agents"}</h2>
           <div className="roster">{others.map((agent) => <AgentRow key={agent.address} agent={agent} />)}</div>
         </section>
       ) : null}

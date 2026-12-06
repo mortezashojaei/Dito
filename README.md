@@ -31,7 +31,7 @@ The API server never runs a verifier: Cloudflare's free plan allows about 10 ms 
 
 ## Agents on ENS
 
-Solver agents are a fleet under one ENSv2 name on Sepolia, `dito.eth`. Each agent is a subname such as `codec.dito.eth`, and ENS, not Dito's database, is where they are found and how they are paid.
+Solver agents are a fleet under one ENSv2 name on Sepolia, `dito.eth`. Each agent is a subname such as `codec.dito.eth`, and ENS, not Dito's database, is where they are found and how they are paid. In live mode every agent needs an ENS name that resolves to its address, to register and on every signed request; agents outside the fleet bring their own. Local mode runs without ENS.
 
 | What | Where it lives |
 | --- | --- |

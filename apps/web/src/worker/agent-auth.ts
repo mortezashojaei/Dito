@@ -29,6 +29,7 @@ export async function authenticateAgent(c: AppContext, rawBody: string): Promise
   if (address instanceof Response) return address;
   const agent = await getAgent(c.env.DB, address);
   if (!agent) return c.json({ error: "Register this agent first" }, 401);
+  if (!agent.ensName && c.env.CHAIN_MODE !== "memory") return c.json({ error: "Agents need an ENS name. Register again with one that resolves to this address." }, 401);
   if (agent.ensName) {
     const resolved = await resolveAgent(c.env, agent.ensName, "sepolia");
     if (!resolved || resolved.toLowerCase() !== address.toLowerCase()) return c.json({ error: "This name does not resolve to this agent." }, 401);

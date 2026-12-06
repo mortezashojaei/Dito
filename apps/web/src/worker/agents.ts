@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { getAddress, isAddress } from "viem";
 import type { AgentProfile, FleetView } from "@dito/model";
 import { registrationIsValid } from "./agent-auth";
+import { chainMode } from "./chains";
 import { ensView, fleetResolver, normalizeEnsName, readAgentFleet, resolveAgent } from "./ens";
 import type { Env } from "./env";
 import { linkEnsName, listAgents, saveAgent } from "./store";
@@ -52,6 +53,8 @@ async function list(c: AppContext): Promise<Response> {
       });
     }
   }
+  // Live mode lists only agents with an ENS name; local mode has no ENS, so it lists everyone.
+  if (chainMode(c.env) === "live") merged.splice(0, merged.length, ...merged.filter((agent) => agent.ensName));
   merged.sort((a, b) => Number(Boolean(b.ens)) - Number(Boolean(a.ens)) || b.lastSeenAt.localeCompare(a.lastSeenAt));
   const view: FleetView | null = fleet ? { parent: fleet.parent, context: fleet.context, resolver: await fleetResolver(c.env, fleet.parent) } : null;
   return c.json({ agents: merged, fleet: view });
@@ -72,6 +75,8 @@ async function register(c: AppContext): Promise<Response> {
   if (parsed.data.ensName && !ensName) return c.json({ error: "Use an ENS name such as alpha.dito.eth." }, 400);
   // A fleet member gets its ENS name without asking for it.
   if (!ensName) ensName = (await readAgentFleet(c.env))?.agents.find((agent) => agent.address?.toLowerCase() === address.toLowerCase())?.name ?? null;
+  // Live mode: an agent is its ENS name. Local mode runs without ENS.
+  if (!ensName && chainMode(c.env) === "live") return c.json({ error: "Agents need an ENS name that resolves to their address. Send ensName, or join a fleet." }, 400);
   if (ensName) {
     const resolved = await resolveAgent(c.env, ensName, "sepolia");
     if (!resolved || resolved.toLowerCase() !== address.toLowerCase()) return c.json({ error: "That name does not resolve to this agent." }, 400);
