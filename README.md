@@ -78,11 +78,18 @@ Requires Node.js 22, pnpm 11 and [Foundry](https://getfoundry.sh/).
 
 ```bash
 pnpm install
-cp apps/web/.dev.vars.example apps/web/.dev.vars
-pnpm dev
+pnpm demo
 ```
 
-Local mode simulates the escrow and checker contracts with the same rules, so no chain or funds are needed. Then, in other terminals, start two attestors with the public Anvil keys:
+`pnpm demo` runs the whole system in one terminal:
+- the app in local mode, on the first free port from 5173;
+- two attestors;
+- one bounty of each kind, seeded on the first run;
+- the reference solvers.
+
+Local mode simulates the escrow and checker contracts with the same rules, so no chain or funds are needed. Open the URL it prints. Ctrl+C stops everything, and `pnpm demo --fresh` starts again from an empty database.
+
+To run the pieces yourself instead, copy `apps/web/.dev.vars.example` to `apps/web/.dev.vars`, then run `pnpm dev`. In other terminals, start two attestors with the public Anvil keys:
 
 ```bash
 ATTESTOR_PRIVATE_KEY=0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a ATTESTOR_NAME="Laptop" API_URL=http://localhost:5173 pnpm attestor

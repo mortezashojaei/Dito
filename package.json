@@ -13,6 +13,7 @@
     "solver": "pnpm --filter @dito/solver start",
     "attestor": "pnpm --filter @dito/attestor start",
     "contracts:build": "pnpm --filter @dito/contracts build",
-    "contracts:deploy": "node packages/contracts/script/deploy.mjs"
+    "contracts:deploy": "node packages/contracts/script/deploy.mjs",
+    "demo": "node scripts/demo.mjs"
   }
 }
