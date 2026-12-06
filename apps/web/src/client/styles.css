@@ -1132,17 +1132,17 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
-.race-lane { display: grid; grid-template-columns: minmax(140px, auto) 1fr auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line, #e5e5e5); }
-.race-tries { display: flex; gap: 4px; flex-wrap: wrap; }
-.race-try { width: 14px; height: 14px; border-radius: 3px; background: #c9c9c9; }
-.race-try.is-rejected, .race-try.is-outbid { background: #e5484d; }
-.race-try.is-pending { background: #f5a524; animation: pulse 1s infinite; }
-.race-try.is-accepted, .race-try.is-best, .race-try.is-paid { background: #30a46c; }
-.race-lane.is-rejected .race-state { color: #e5484d; }
-.race-lane.is-accepted .race-state, .race-lane.is-best .race-state { color: #30a46c; font-weight: 600; }
 .trail { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .trail li { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--line, #e5e5e5); border-radius: 8px; position: relative; animation: trail-in .5s both; }
 .trail li:nth-child(2) { animation-delay: .15s; } .trail li:nth-child(3) { animation-delay: .3s; } .trail li:nth-child(4) { animation-delay: .45s; border-color: #30a46c; }
 .trail li + li::before { content: "→"; position: absolute; left: -12px; top: 50%; transform: translate(-50%, -50%); color: #888; }
 @keyframes trail-in { from { opacity: 0; transform: translateY(6px); } }
 @media (max-width: 700px) { .trail { grid-template-columns: 1fr 1fr; } .trail li + li::before { display: none; } }
+.live-tag { display: inline-flex; align-items: center; gap: 6px; color: #e5484d; font-weight: 600; font-size: .85em; margin-right: auto; margin-left: 10px; }
+.board-row { animation: trail-in .5s both; transition: transform .3s; }
+.board-row.is-beaten { opacity: .85; }
+.sub-mark.is-beaten { background: #fff4e0; color: #b4690e; }
+.board-row.is-beaten .hint { color: #b4690e; }
+.score-bar { height: 6px; border-radius: 3px; background: rgba(0,0,0,.06); overflow: hidden; }
+.score-bar span { display: block; height: 100%; background: #30a46c; transition: width .6s; }
+.board-row.is-beaten .score-bar span, .board-row.is-outbid .score-bar span { background: #f5a524; }

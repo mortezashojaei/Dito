@@ -61,6 +61,9 @@ async function runOne(specialist: Specialist, client: DitoClient): Promise<strin
     const bounty = await client.bounty(summary.id);
     if (!specialist.takes(bounty)) continue;
     if (!paysWhereIWant(bounty, self?.profile.ens?.paidOn)) continue;
+    // On bounties the rival also takes, specialists wait one cron tick so the rival's quick answer leads first and gets overtaken.
+    const rival = specialists.find((item) => item.id === "rival");
+    if (specialist.id !== "rival" && rival?.takes(bounty) && Date.now() - Date.parse(bounty.createdAt) < 100_000) continue;
     const mine = bounty.submissions.filter((item) => item.agentAddress.toLowerCase() === client.account.address.toLowerCase());
     try {
       if (!worthSending(bounty, mine, undefined) && bounty.mode === "first") continue;

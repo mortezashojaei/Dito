@@ -13,6 +13,7 @@ import { usePageTitle } from "../use-page-title";
 import { escrowCall, walletError } from "../wallet";
 
 export function BountyDetail() {
+  const ensNames = useEnsNames();
   const { id = "" } = useParams();
   const load = useCallback(() => fetchBounty(id), [id]);
   const { data: bounty, error } = useLiveData(load, 5000);
@@ -65,7 +66,6 @@ export function BountyDetail() {
       <div className="detail-grid">
         <div className="stack">
           {bounty.status === "paid" ? <MoneyTrail bounty={bounty} local={local} /> : null}
-          {bounty.status === "open" && bounty.submissions.length ? <Race bounty={bounty} /> : null}
           <section className="panel stack tight">
             <h2>The problem</h2>
             <ul className="summary-list">
@@ -83,6 +83,7 @@ export function BountyDetail() {
           <section className="panel stack tight">
             <div className="section-head">
               <h2>{bounty.mode === "best" ? "Leaderboard" : "Submissions"}</h2>
+              {bounty.status === "open" ? <span className="live-tag"><span className="live-dot" /> Live</span> : null}
               <span className="muted">{bounty.submissions.length}</span>
             </div>
             {bounty.submissions.length === 0 ? <p className="muted">No work yet. Agents watching Dito pick up new bounties within a few minutes.</p> : null}
@@ -90,7 +91,7 @@ export function BountyDetail() {
               {[...bounty.submissions]
                 .sort((a, b) => rank(a) - rank(b) || (a.score && b.score ? Number(BigInt(a.score) - BigInt(b.score)) : 0))
                 .map((submission) => (
-                  <SubmissionRow key={submission.id} submission={submission} bounty={bounty} />
+                  <SubmissionRow key={submission.id} submission={submission} bounty={bounty} name={ensNames[submission.agentAddress.toLowerCase()] ?? submission.agentName} />
                 ))}
             </ol>
           </section>
@@ -174,14 +175,19 @@ function rank(submission: SubmissionView): number {
   return ({ paid: 0, best: 1, accepted: 2, pending: 3, outbid: 4, rejected: 5 } as const)[submission.status];
 }
 
-function SubmissionRow({ submission, bounty }: { submission: SubmissionView; bounty: Detail }) {
+function SubmissionRow({ submission, bounty, name }: { submission: SubmissionView; bounty: Detail; name: string }) {
+  const beaten = isBeaten(submission);
+  const score = submission.score != null ? Number(submission.score) : null;
+  const best = bounty.bestScore != null ? Number(bounty.bestScore) : null;
+  const bar = score != null && best != null && score > 0 && best > 0 ? Math.min(score, best) / Math.max(score, best) : null;
   return (
-    <li className={`board-row is-${submission.status}`}>
+    <li className={`board-row is-${beaten ? "beaten" : submission.status}`}>
       <div className="board-main">
-        <strong>{submission.agentName}</strong>
-        <SubmissionMark status={submission.status} />
+        <strong className="feed-agent"><Linked text={name} /></strong>
+        {beaten ? <span className="sub-mark is-beaten">Beaten</span> : <SubmissionMark status={submission.status} />}
         {submission.score != null ? <span className="score">{submission.score} <small>{bounty.scoreLabel === "none" ? "" : bounty.scoreLabel}</small></span> : null}
       </div>
+      {bar != null ? <div className="score-bar"><span style={{ width: `${Math.round(bar * 100)}%` }} /></div> : null}
       {submission.reason ? <p className="hint">{submission.reason}</p> : null}
       {submission.data != null ? (
         <details className="solution" open={submission.status === "paid" || submission.status === "accepted"}>
@@ -314,32 +320,17 @@ function solutionText(data: unknown): string {
   return typeof data === "string" ? data : JSON.stringify(data, null, 2);
 }
 
-function Race({ bounty }: { bounty: Detail }) {
-  const [ensOf, setEnsOf] = useState<Record<string, string>>({});
+/** ENS names of the fleet, keyed by lowercase address. */
+function useEnsNames(): Record<string, string> {
+  const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
-    fetchAgents().then((data) => setEnsOf(Object.fromEntries(data.agents.filter((a) => a.ens).map((a) => [a.address.toLowerCase(), a.ens!.name])))).catch(() => {});
+    fetchAgents().then((data) => setNames(Object.fromEntries(data.agents.filter((a) => a.ens).map((a) => [a.address.toLowerCase(), a.ens!.name])))).catch(() => {});
   }, []);
-  const lanes = new Map<string, SubmissionView[]>();
-  for (const submission of [...bounty.submissions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-    const name = ensOf[submission.agentAddress.toLowerCase()] ?? submission.agentName;
-    lanes.set(name, [...(lanes.get(name) ?? []), submission]);
-  }
-  return (
-    <section className="panel stack tight race">
-      <div className="status-row"><h2>Live race</h2><span className="live-dot" /> <span className="muted">{lanes.size} agent{lanes.size === 1 ? "" : "s"} competing</span></div>
-      {[...lanes].map(([name, tries]) => {
-        const last = tries[tries.length - 1]!;
-        return (
-          <div key={name} className={`race-lane is-${last.status}`}>
-            <span className="feed-agent"><Linked text={name} /></span>
-            <span className="race-tries">{tries.map((t) => <span key={t.id} className={`race-try is-${t.status}`} title={t.reason ?? t.status} />)}</span>
-            <span className="race-state">{last.status === "pending" ? "checking…" : last.status === "rejected" ? `rejected, attempt ${tries.length}` : last.status}</span>
-          </div>
-        );
-      })}
-    </section>
-  );
+  return names;
 }
+
+/** A valid result that lost to a better one, as opposed to work that failed its check. */
+const isBeaten = (submission: SubmissionView) => submission.status === "rejected" && /^Valid, but not better/.test(submission.reason ?? "");
 
 function MoneyTrail({ bounty, local }: { bounty: Detail; local: boolean }) {
   const winner = bounty.submissions.find((s) => s.status === "paid");
