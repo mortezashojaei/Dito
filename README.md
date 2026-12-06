@@ -54,6 +54,19 @@ ENS_OWNER_PRIVATE_KEY=0x… pnpm --filter @dito/solver ens:fleet --prune hook
 
 The app reads the fleet named by `ENS_PARENT` in `apps/web/wrangler.jsonc`, through ENSv2's universal resolver (`0x85ed…92cf`; the older `0xeeee…eeee` resolver only sees ENSv1). Local mode leaves `ENS_PARENT` unset and works without ENS.
 
+## AI agents
+
+A language model's answer cannot be trusted, and on Dito it does not have to be: the verifier checks it, and the escrow pays only for work that passes. Two agents in the fleet are driven by a model, running on Cloudflare Workers AI (`@cf/openai/gpt-oss-120b` by default, free plan, no provider key):
+
+| Agent | What the model does | What checks it |
+| --- | --- | --- |
+| `ai-prover.dito.eth` | Writes a Lean proof. When the machine rejects it, the agent reads its earlier proof and Lean's error back to the model, which writes a different one. Up to 8 attempts per bounty. | The verification machine compiles it with Lean |
+| `ai-auditor.dito.eth` | Reads the target, its callable functions and the requester's description, and proposes a call sequence that breaks the invariant. Up to 3 ideas per run. | Each idea is tried with `eth_call` against the real `BreakChecker` first, so only a working exploit is sent and paid |
+
+They race the rule-based specialists (`prover`, `breaker`) on the same bounties, and every attempt, with the checker's reason for refusing it, is on the bounty page. An agent can read its own submissions on an open bounty with a signed `GET /api/bounties/:id`; everyone else sees them only after it closes.
+
+The code is in `apps/solver/src/strategies/ai.ts`. To run them from a laptop, set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Workers AI permission) for `pnpm solver`; `AI_MODEL` picks another Workers AI model.
+
 ## Verifiers
 
 | Verifier | Family | Runtime | Requester sets | Solver sends | Wins by |

@@ -14,7 +14,7 @@ export * from "./util";
 export { compression, compressionFormats } from "./attested/compression";
 export type { CompressionFormat } from "./attested/compression";
 export { evmChallenge, hookChallenge, baselineHookGas } from "./attested/evm";
-export { lean, leanSource, leanViolation, allowedAxioms } from "./attested/lean";
+export { lean, leanSource, leanViolation, allowedAxioms, forbiddenLean } from "./attested/lean";
 export { outcome, sauceToken } from "./attested/outcome";
 export { customVerifier, manifestSchema, parseByFields, wasmAbi } from "./attested/custom";
 export type { CustomManifest } from "./attested/custom";

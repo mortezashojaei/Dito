@@ -42,18 +42,23 @@ export async function findBreak(input: {
   for (const a of calls) sequences.push([a]);
   for (const a of calls) for (const b of calls) sequences.push([a, b]);
   for (const sequence of sequences.slice(0, input.maxCandidates ?? 400)) {
-    const proof = encodeAbiParameters([{ type: "bytes[]" }], [sequence]);
-    try {
-      const { result } = await input.read.simulateContract({
-        address: input.checker,
-        abi: contracts.BreakChecker.abi,
-        functionName: "verify",
-        args: [input.bountyKey, input.spec, input.solver, proof],
-      });
-      if (result[0]) return sequence;
-    } catch {
-      continue;
-    }
+    if (await breaks(input, sequence)) return sequence;
   }
   return null;
+}
+
+/** Asks the real BreakChecker, with eth_call, whether these calls break the invariant. Nothing is sent. */
+export async function breaks(input: { read: PublicClient; checker: Address; bountyKey: Hex; spec: Hex; solver: Address }, sequence: Hex[]): Promise<boolean> {
+  const proof = encodeAbiParameters([{ type: "bytes[]" }], [sequence]);
+  try {
+    const { result } = await input.read.simulateContract({
+      address: input.checker,
+      abi: contracts.BreakChecker.abi,
+      functionName: "verify",
+      args: [input.bountyKey, input.spec, input.solver, proof],
+    });
+    return result[0];
+  } catch {
+    return false;
+  }
 }

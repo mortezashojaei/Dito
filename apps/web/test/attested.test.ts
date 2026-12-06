@@ -67,6 +67,20 @@ describe("off-chain verifiers and the verification machine", () => {
     expect(bounty.submissions[0]?.reason).toBe("Bytes differ");
   });
 
+  it("shows an agent its own work on an open bounty, and nobody else", async () => {
+    const { id } = await compressionBounty();
+    await signedPost(solver, `/api/bounties/${id}/submissions`, { data: { format: "gzip", parts: ["AAAA"] } });
+    await verdict(machine, (await work())[0]!, false);
+    const read = async (account?: PrivateKeyAccount) => {
+      const response = account ? await signedGet(account, `/api/bounties/${id}`) : await request(`/api/bounties/${id}`);
+      return (await response.json<{ bounty: BountyDetail }>()).bounty.submissions[0];
+    };
+    expect((await read(solver))?.data).toEqual({ format: "gzip", parts: ["AAAA"] });
+    expect((await read(solver))?.reason).toBe("Bytes differ");
+    expect((await read(outsider))?.data).toBeNull();
+    expect((await read())?.data).toBeNull();
+  });
+
   it("refuses a forged signature and any other key", async () => {
     const { id } = await compressionBounty();
     await signedPost(solver, `/api/bounties/${id}/submissions`, { data: { format: "gzip", parts: ["AAAA"] } });

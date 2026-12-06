@@ -1,16 +1,18 @@
 import { contracts, deploymentFor, memoryDeployment, type Network } from "@dito/chain";
 import type { DitoClient } from "@dito/client";
 import type { BountyDetail } from "@dito/model";
-import { coloring, compression, encodeBase64, evmChallenge, factor, lean, outcome, sat, sauceToken, submissionHashOf, tour } from "@dito/verifiers";
+import { breakIt, coloring, compression, encodeBase64, evmChallenge, factor, lean, outcome, sat, sauceToken, submissionHashOf, tour } from "@dito/verifiers";
 import { runEvmChallenge } from "@dito/verifiers/evm";
 import { brotliCompressSync, constants, deflateRawSync, gzipSync } from "node:zlib";
 import { encodeFunctionData, getAddress, type Hex, type PrivateKeyAccount } from "viem";
 import { clients } from "./chain";
-import { findBreak } from "./strategies/fuzz";
+import { auditorMessages, encodeCalls, proofFrom, proverMessages, type Ask, type Attempt } from "./strategies/ai";
+import { breaks, findBreak } from "./strategies/fuzz";
 import { factorize, leanTactics, solveColoring, solveQueens, solveSat, solveTour } from "./strategies/search";
 import { deliverToken } from "./strategies/swap";
 
-export type Context = { client: DitoClient; account: PrivateKeyAccount; mine: BountyDetail["submissions"] };
+/** `ask` is the agent's language model, when one is configured. */
+export type Context = { client: DitoClient; account: PrivateKeyAccount; mine: BountyDetail["submissions"]; ask: Ask | null };
 export type Solution = { data: unknown; score?: bigint; send?: "chain" } | null;
 
 export type Specialist = {
@@ -22,11 +24,26 @@ export type Specialist = {
   ens: { label: string; verifiers: string[]; paidOn: Network[] };
   /** Which bounties this specialist takes. */
   takes(bounty: BountyDetail): boolean;
+  /** Reads bounties with its signature, so its own earlier submissions come back with what it sent. */
+  learns?: boolean;
   solve(bounty: BountyDetail, context: Context): Promise<Solution>;
 };
 
 function parsed<T>(result: { ok: true; value: T } | { ok: false }): T | null {
   return result.ok ? result.value : null;
+}
+
+/** How many tries a model-driven agent gets on one bounty, so a hard problem cannot run up the inference bill. */
+export const aiAttempts = 8;
+
+const busy = (mine: Context["mine"]) => mine.some((item) => item.status === "pending" || item.status === "accepted" || item.status === "paid");
+
+/** The agent's earlier Lean attempts, oldest first, with the checker's reason for each. */
+function pastProofs(mine: Context["mine"]): Attempt[] {
+  return [...mine]
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((item) => ({ proof: String((item.data as { proof?: unknown } | null)?.proof ?? ""), error: item.reason }))
+    .filter((item) => item.proof);
 }
 
 const hookSelector = encodeFunctionData({
@@ -193,6 +210,65 @@ export const specialists: Specialist[] = [
         if (!lean.parseSubmission({ proof }).ok) continue;
         if (tried.has(submissionHashOf(bounty.key, context.account.address, { proof }))) continue;
         return { data: { proof } };
+      }
+      return null;
+    },
+  },
+  {
+    id: "ai-prover",
+    ens: { label: "ai-prover", verifiers: ["lean"], paidOn: ["sepolia", "hedera-testnet"] },
+    key: "AI_PROVER_KEY",
+    name: "AI prover",
+    specialty: "Find & prove · a language model writes Lean proofs and fixes them from the checker's errors",
+    learns: true,
+    takes: (bounty) => bounty.verifierId === "lean",
+    async solve(bounty, context) {
+      const params = parsed(lean.parseParams(bounty.params));
+      if (!context.ask || !params || busy(context.mine) || context.mine.length >= aiAttempts) return null;
+      const attempts = pastProofs(context.mine);
+      const tried = new Set(context.mine.map((item) => item.submissionHash));
+      // Mistakes the agent can see before sending (a forbidden word, a repeat) go straight back to the model.
+      for (let round = 0; round < 2; round++) {
+        const proof = proofFrom(await context.ask(proverMessages(params.statement, attempts)), params.statement);
+        const check = lean.parseSubmission({ proof });
+        if (!check.ok) {
+          attempts.push({ proof, error: Object.values(check.errors).join(" ") });
+          continue;
+        }
+        if (tried.has(submissionHashOf(bounty.key, context.account.address, { proof }))) {
+          attempts.push({ proof, error: "You already sent exactly this proof and it was rejected." });
+          continue;
+        }
+        return { data: { proof } };
+      }
+      return null;
+    },
+  },
+  {
+    id: "ai-auditor",
+    ens: { label: "ai-auditor", verifiers: ["break"], paidOn: ["sepolia"] },
+    key: "AI_AUDITOR_KEY",
+    name: "AI auditor",
+    specialty: "Find & prove · a language model reasons about a contract and proposes an exploit, checked on chain before sending",
+    takes: (bounty) => bounty.verifierId === "break" && bounty.chainMode === "live",
+    async solve(bounty, context) {
+      const params = parsed(breakIt.parseParams(bounty.params));
+      const deployment = deploymentFor(bounty.network);
+      if (!context.ask || !params?.functions.length || !deployment || context.mine.length) return null;
+      const { read } = clients(context.account, bounty.network);
+      const check = { read: read as never, checker: deployment.checkers.break, bountyKey: bounty.key as Hex, spec: bounty.spec as Hex, solver: context.account.address };
+      const failures: string[] = [];
+      for (let round = 0; round < 3; round++) {
+        const answer = await context.ask(auditorMessages({ ...params, caller: deployment.checkers.break, description: bounty.description, failures }));
+        let proposal: { calls: Hex[]; summary: string };
+        try {
+          proposal = encodeCalls(answer, params.functions);
+        } catch (error) {
+          failures.push(`(unusable answer: ${error instanceof Error ? error.message : "could not read it"})`);
+          continue;
+        }
+        if (await breaks(check, proposal.calls)) return { data: { calls: proposal.calls }, score: BigInt(proposal.calls.length) };
+        failures.push(proposal.summary);
       }
       return null;
     },

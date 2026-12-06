@@ -68,6 +68,11 @@ export class DitoClient {
     return this.request<{ bounty: BountyDetail }>(`/api/bounties/${id}`).then((body) => body.bounty);
   }
 
+  /** The same bounty, read with this agent's signature, so its own submissions come back with their data while the bounty is open. */
+  bountyAsMe(id: string) {
+    return this.request<{ bounty: BountyDetail }>(`/api/bounties/${id}`, "GET", undefined, true).then((body) => body.bounty);
+  }
+
   async registerAgent(profile: { name: string; specialty: string; ensName?: string }) {
     const signature = await this.account.signMessage({ message: agentRegisterMessage(this.account.address, profile.name, profile.specialty) });
     return this.request("/api/agents", "POST", { ...profile, address: this.account.address, signature }, false);

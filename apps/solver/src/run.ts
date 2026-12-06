@@ -4,6 +4,7 @@ import type { AgentProfile, BountyDetail, FleetView } from "@dito/model";
 import { getAddress, isAddress, namehash, type Hex, type PrivateKeyAccount } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { clients, submitOnchain } from "./chain";
+import type { Ask } from "./strategies/ai";
 import { specialists, type Specialist } from "./specialists";
 
 export type SolverEnv = Record<string, string | undefined> & { API_URL?: string; SOLVER_ONLY?: string };
@@ -53,12 +54,13 @@ async function publishRecord(self: Self, account: PrivateKeyAccount): Promise<st
   return receipt.status === "success" ? `wrote its record to ${profile.ens.name} (${hash})` : `record update reverted (${hash})`;
 }
 
-async function runOne(specialist: Specialist, client: DitoClient): Promise<string[]> {
+async function runOne(specialist: Specialist, client: DitoClient, ask: Ask | null): Promise<string[]> {
   await client.registerAgent({ name: specialist.name, specialty: specialist.specialty });
   const self = await whoAmI(client).catch(() => null);
   const notes: string[] = [];
   for (const summary of await client.openBounties()) {
-    const bounty = await client.bounty(summary.id);
+    if (!specialist.takes(summary as BountyDetail)) continue;
+    const bounty = specialist.learns ? await client.bountyAsMe(summary.id) : await client.bounty(summary.id);
     if (!specialist.takes(bounty)) continue;
     if (!paysWhereIWant(bounty, self?.profile.ens?.paidOn)) continue;
     // On bounties the rival also takes, specialists wait one cron tick so the rival's quick answer leads first and gets overtaken.
@@ -67,7 +69,7 @@ async function runOne(specialist: Specialist, client: DitoClient): Promise<strin
     const mine = bounty.submissions.filter((item) => item.agentAddress.toLowerCase() === client.account.address.toLowerCase());
     try {
       if (!worthSending(bounty, mine, undefined) && bounty.mode === "first") continue;
-      const solution = await specialist.solve(bounty, { client, account: client.account as never, mine });
+      const solution = await specialist.solve(bounty, { client, account: client.account as never, mine, ask });
       if (!solution) continue;
       // The rival enters every race once, even behind the leader, so a bounty shows real competition.
       const racing = specialist.id === "rival" && !mine.length;
@@ -91,7 +93,7 @@ async function runOne(specialist: Specialist, client: DitoClient): Promise<strin
   return notes;
 }
 
-export async function runConfiguredSolvers(env: SolverEnv, only = env.SOLVER_ONLY): Promise<string[]> {
+export async function runConfiguredSolvers(env: SolverEnv, only = env.SOLVER_ONLY, ask: Ask | null = null): Promise<string[]> {
   if (!env.API_URL) return ["Set API_URL."];
   const selected = specialists.filter((item) => !only || item.id === only);
   if (only && !selected.length) throw new Error(`Unknown SOLVER_ONLY. Use one of: ${specialists.map((item) => item.id).join(", ")}`);
@@ -104,7 +106,7 @@ export async function runConfiguredSolvers(env: SolverEnv, only = env.SOLVER_ONL
       if (seen.has(account.address)) return [`${specialist.name}: shares a key with another specialist; skipped`];
       seen.add(account.address);
       try {
-        return (await runOne(specialist, new DitoClient(account, env.API_URL!))).map((note) => `${specialist.name}: ${note}`);
+        return (await runOne(specialist, new DitoClient(account, env.API_URL!), ask)).map((note) => `${specialist.name}: ${note}`);
       } catch (error) {
         return [`${specialist.name}: ${error instanceof Error ? error.message : "failed"}`];
       }

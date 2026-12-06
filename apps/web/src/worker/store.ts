@@ -191,7 +191,8 @@ export async function verdictsFor(db: D1Database, submissionIds: string[]): Prom
   ).results;
 }
 
-export async function submissionViews(db: D1Database, rows: SubmissionRow[], reveal = false): Promise<SubmissionView[]> {
+/** `reveal` shows everyone's work (the bounty is closed); `viewer` shows only that agent its own. */
+export async function submissionViews(db: D1Database, rows: SubmissionRow[], reveal = false, viewer: string | null = null): Promise<SubmissionView[]> {
   const verdicts = await verdictsFor(db, rows.map((row) => row.id));
   return rows.map((row) => ({
     id: row.id,
@@ -204,7 +205,7 @@ export async function submissionViews(db: D1Database, rows: SubmissionRow[], rev
     reason: row.reason,
     relayTx: row.relay_tx,
     createdAt: row.created_at,
-    data: reveal ? safeJson(row.data_json) : null,
+    data: reveal || (viewer != null && row.agent_address.toLowerCase() === viewer.toLowerCase()) ? safeJson(row.data_json) : null,
     verdicts: verdicts
       .filter((verdict) => verdict.submission_id === row.id)
       .map(

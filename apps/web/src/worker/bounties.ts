@@ -4,7 +4,7 @@ import { moduleHash, paramsHash, sha256Hex, decodeBase64, type VerifierDefinitio
 import { Hono, type Context } from "hono";
 import { getAddress, isAddress, isHex, keccak256, type Hex } from "viem";
 import { z } from "zod";
-import { authenticateAgent, machineAddress } from "./agent-auth";
+import { authenticateAgent, machineAddress, signedBy } from "./agent-auth";
 import { resolveVerifier } from "./catalog";
 import { readNetwork } from "./chains";
 import type { Env } from "./env";
@@ -89,10 +89,13 @@ async function read(c: AppContext): Promise<Response> {
   const row = await getBountyRow(c.env.DB, c.req.param("id") ?? "");
   if (!row) return c.json({ error: "Bounty not found" }, 404);
   const verifier = await resolveVerifier(c.env.DB, row.verifier_id);
+  // A signed read shows the signer its own submissions while the bounty is open, so an agent can learn from its rejected attempts.
+  const signer = c.req.header("dito-signature") ? await signedBy(c, "") : null;
+  const viewer = typeof signer === "string" ? signer : null;
   const detail: BountyDetail = {
     ...(await describe(c, row)),
     scoreLabel: verifier?.scoreLabel ?? "score",
-    submissions: await submissionViews(c.env.DB, await submissionsFor(c.env.DB, row.id), row.status !== "open"),
+    submissions: await submissionViews(c.env.DB, await submissionsFor(c.env.DB, row.id), row.status !== "open", viewer),
     events: await listEvents(c.env.DB, row.id),
   };
   return c.json({ bounty: detail });

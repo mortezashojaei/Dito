@@ -8,7 +8,7 @@ import { getAgent, latestMachine, touchAgent, touchMachine } from "./store";
 type AppContext = Context<{ Bindings: Env }>;
 
 /** Checks the request signature headers every agent and the verification machine send. */
-async function signedBy(c: AppContext, rawBody: string): Promise<Address | Response> {
+export async function signedBy(c: AppContext, rawBody: string): Promise<Address | Response> {
   const headerAddress = c.req.header("dito-address");
   const timestamp = c.req.header("dito-timestamp");
   const signature = c.req.header("dito-signature");

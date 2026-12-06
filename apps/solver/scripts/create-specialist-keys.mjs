@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 const target = new URL("../.specialist-keys.json", import.meta.url);
-const names = ["ROUTER_KEY", "SAT_KEY", "COLORING_KEY", "FACTOR_KEY", "BREAKER_KEY", "COMPRESSION_KEY", "HOOK_KEY", "PROVER_KEY", "COURIER_KEY", "QUEENS_KEY"];
+const names = ["ROUTER_KEY", "SAT_KEY", "COLORING_KEY", "FACTOR_KEY", "BREAKER_KEY", "COMPRESSION_KEY", "HOOK_KEY", "PROVER_KEY", "COURIER_KEY", "QUEENS_KEY", "RIVAL_KEY", "AI_PROVER_KEY", "AI_AUDITOR_KEY"];
 let keys = {};
 try {
   keys = JSON.parse(await readFile(target, "utf8"));
