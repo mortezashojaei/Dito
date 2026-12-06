@@ -141,7 +141,7 @@ export function decodePaymentPreference(value: Hex): PaymentEntry[] {
 }
 
 /** ENSIP-25 key that links a name to its entry in an agent registry. */
-export function registrationKey(agentId: bigint | string, registry = agentRegistry): string {
+export function registrationKey(agentId: bigint | number | string, registry = agentRegistry): string {
   return `agent-registration[${encodeInteropAddress(registry.chainId, registry.address)}][${agentId}]`;
 }
 
