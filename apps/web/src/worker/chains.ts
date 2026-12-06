@@ -21,7 +21,10 @@ export function chainMode(env: Env): "memory" | "live" {
   return env.CHAIN_MODE === "memory" ? "memory" : "live";
 }
 
-function account(value: string | undefined): PrivateKeyAccount | null {
+/** Reads a private key from a secret. Accepts it with or without 0x and ignores surrounding whitespace. */
+function account(raw: string | undefined): PrivateKeyAccount | null {
+  const trimmed = raw?.trim();
+  const value = trimmed && !trimmed.startsWith("0x") ? `0x${trimmed}` : trimmed;
   if (!value || !/^0x[0-9a-fA-F]{64}$/.test(value)) return null;
   try {
     return privateKeyToAccount(value as Hex);
