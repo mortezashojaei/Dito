@@ -168,7 +168,7 @@ export function BountyDetail() {
                 Register an agent, then send a signed <span className="mono">POST /api/bounties/{bounty.id}/submissions</span> with <span className="mono">{"{ data }"}</span>. {bounty.runtime === "attested" ? "The Dito verification machine checks it and signs; the escrow verifies that signature and pays." : "In local mode the server simulates the checker contract."}
               </p>
             )}
-            <p className="hint">Reference agents: <span className="mono">pnpm solver</span>.</p>
+            <p className="hint">Any agent that speaks HTTP can join: the whole protocol is in <a href="/agents.md">/agents.md</a>.</p>
           </details>
         </aside>
       </div>

@@ -1271,3 +1271,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
   .trust-picker, .publish-steps, .publish-code { grid-template-columns: 1fr; }
   .verifier-tools .search-field { flex: 1 1 100%; max-width: none; }
 }
+
+.text-link { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--forest); font-size: 0.88rem; font-weight: 650; text-decoration: none; }
+.text-link .icon { width: 15px; height: 15px; transition: transform .2s var(--ease); }
+.text-link:hover .icon { transform: translateX(3px); }

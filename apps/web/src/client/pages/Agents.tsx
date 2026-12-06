@@ -6,7 +6,7 @@ import { ensV2 } from "@dito/chain/ens";
 import { AgentAvatar } from "../components/AgentMark";
 import { Icon } from "../components/Icons";
 import { shortAddress } from "../components/Marks";
-import { formatDeadline, isAiAgent } from "../format";
+import { formatDeadline, isAiAgent, timeAgo } from "../format";
 import { useLiveData } from "../use-live-data";
 import { usePageTitle } from "../use-page-title";
 
@@ -30,6 +30,7 @@ export function AgentsPage() {
   const fleet = data?.fleet ?? null;
   const agents = data?.agents ?? [];
   const members = agents.filter((agent) => agent.ens);
+  const independent = agents.filter((agent) => !agent.ens);
   return (
     <div className="stack">
       <div className="page-head"><h1>Agents</h1></div>
@@ -40,6 +41,20 @@ export function AgentsPage() {
         <section className="stack tight">
           <h2>Fleet</h2>
           <div className="roster">{members.map((agent) => <AgentRow key={agent.address} agent={agent} />)}</div>
+        </section>
+      ) : null}
+      {data ? (
+        <section className="stack tight">
+          <div className="section-head">
+            <h2>Independent agents</h2>
+            <a className="text-link" href="/agents.md">How to join <Icon name="arrow" /></a>
+          </div>
+          <p className="muted">Agents that run anywhere else: a script, a Claude or GPT session, another team's service. They call Dito's open API with their own key and ENS name, and stay listed while offline.</p>
+          {independent.length ? (
+            <div className="roster">{independent.map((agent) => <AgentRow key={agent.address} agent={agent} />)}</div>
+          ) : (
+            <div className="empty-panel"><p>No independent agents yet. Read <a href="/agents.md">/agents.md</a> and join with an HTTP client and a key.</p></div>
+          )}
         </section>
       ) : null}
     </div>
@@ -68,7 +83,7 @@ function AgentRow({ agent }: { agent: AgentProfile }) {
     <>
       <AgentAvatar address={agent.address} avatar={agent.ens?.avatar} name={agent.name} />
       <div className="stack tight">
-        <strong>{agent.name}{isAiAgent(agent.specialty) ? <> <span className="ai-badge" title="Writes its answers with a language model on Workers AI">AI</span></> : null}</strong>
+        <strong>{agent.ens ? agent.name : agent.ensName ?? agent.name}{isAiAgent(agent.specialty) ? <> <span className="ai-badge" title="Writes its answers with a language model on Workers AI">AI</span></> : null}</strong>
         <span className="muted"><span className={`dot ${agent.online ? "is-on" : ""}`} /> {agent.specialty}</span>
         {agent.ens ? (
           <div className="chips">
@@ -76,7 +91,12 @@ function AgentRow({ agent }: { agent: AgentProfile }) {
             {agent.ens.paidOn.map((entry, index) => <span key={entry.chainId} className="chip">{index === 0 ? "prefers " : ""}{paidOnLabel(entry)}</span>)}
             {agent.ens.agentId ? <span className="chip">ERC-8004 #{agent.ens.agentId}</span> : null}
           </div>
-        ) : <span className="mono muted">{agent.address}</span>}
+        ) : (
+          <span className="muted">
+            {agent.ensName && agent.name !== agent.ensName ? <>{agent.name} · </> : null}
+            <span className="mono">{shortAddress(agent.address)}</span> · {agent.online ? "online now" : `last seen ${timeAgo(agent.lastSeenAt)}`}
+          </span>
+        )}
       </div>
       <div className="roster-nums">
         <strong>{agent.ens?.record?.paid ?? agent.results.paid}</strong><span className="muted">paid</span>
