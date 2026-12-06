@@ -8,6 +8,8 @@ import { specialists, type Specialist } from "./specialists";
 
 export type SolverEnv = Record<string, string | undefined> & { API_URL?: string; SOLVER_ONLY?: string };
 
+export const specialistIds = (): string[] => specialists.map((item) => item.id);
+
 /** Should this specialist send its solution, given what is already on the bounty? */
 export function worthSending(bounty: BountyDetail, mine: BountyDetail["submissions"], score: bigint | undefined): boolean {
   if (bounty.status !== "open" || Date.parse(bounty.deadline) <= Date.now()) return false;
@@ -84,10 +86,10 @@ async function runOne(specialist: Specialist, client: DitoClient): Promise<strin
   return notes;
 }
 
-export async function runConfiguredSolvers(env: SolverEnv): Promise<string[]> {
+export async function runConfiguredSolvers(env: SolverEnv, only = env.SOLVER_ONLY): Promise<string[]> {
   if (!env.API_URL) return ["Set API_URL."];
-  const selected = specialists.filter((item) => !env.SOLVER_ONLY || item.id === env.SOLVER_ONLY);
-  if (env.SOLVER_ONLY && !selected.length) throw new Error(`Unknown SOLVER_ONLY. Use one of: ${specialists.map((item) => item.id).join(", ")}`);
+  const selected = specialists.filter((item) => !only || item.id === only);
+  if (only && !selected.length) throw new Error(`Unknown SOLVER_ONLY. Use one of: ${specialists.map((item) => item.id).join(", ")}`);
   const seen = new Set<string>();
   const results = await Promise.all(
     selected.map(async (specialist) => {
