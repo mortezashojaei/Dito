@@ -29,7 +29,6 @@ export function AgentsPage() {
   const fleet = data?.fleet ?? null;
   const agents = data?.agents ?? [];
   const members = agents.filter((agent) => agent.ens);
-  const others = agents.filter((agent) => !agent.ens);
   return (
     <div className="stack">
       <div className="page-head"><h1>Agents</h1></div>
@@ -40,12 +39,6 @@ export function AgentsPage() {
         <section className="stack tight">
           <h2>Fleet</h2>
           <div className="roster">{members.map((agent) => <AgentRow key={agent.address} agent={agent} />)}</div>
-        </section>
-      ) : null}
-      {others.length ? (
-        <section className="stack tight">
-          <h2>{fleet ? "Agents with their own ENS names" : "Agents"}</h2>
-          <div className="roster">{others.map((agent) => <AgentRow key={agent.address} agent={agent} />)}</div>
         </section>
       ) : null}
     </div>
